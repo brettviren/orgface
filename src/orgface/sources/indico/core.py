@@ -17,8 +17,10 @@ afterwards and nothing is deleted, so the journal says what was seen
 when.  It holds ``format`` (1), ``fetched``, ``instance``, ``url``,
 ``view``, the ``selection`` made, ``identity``, the ``user`` the
 credentials are for, the paths of the ``categories`` seen, the ``events``
-as the site gave them, a list of the ``files`` considered for download, and
-the ``denied`` events: those the site refused to give, with its reason.
+as the site gave them, a list of the ``files`` considered for download, the
+``denied`` events: those the site refused to give, with its reason, and for
+a ``mine`` view the ``scanned`` events, by whether they are the user's.  The
+journal is also what ``settle`` reads, to leave alone what cannot change.
 
 Each event says how much of it was fetched, ``detail`` being ``events``
 (the event itself, its chairs and the files attached to it) or
@@ -44,6 +46,7 @@ Nothing in this module needs orger or HPI until it is asked to use them.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 from collections.abc import Callable, Iterable, Iterator
@@ -301,6 +304,82 @@ def _trim_contribution(contribution: dict) -> dict:
 
 
 @dataclass
+class Known:
+    """What the journal already holds of one site, for not asking again what cannot have changed."""
+
+    #: Event number -> when an agenda of it was last fetched.
+    agendas: dict[str, datetime] = field(default_factory=dict)
+    #: Event number -> when it was last looked through for the user, and whether it is theirs.
+    scans: dict[str, tuple[datetime, bool]] = field(default_factory=dict)
+    _where: dict[str, Path] = field(default_factory=dict)
+
+    def records(self, numbers: Iterable[str]) -> dict[str, dict]:
+        """The newest agenda records of these events, from the journal files that hold them."""
+        wanted: dict[Path, set[str]] = {}
+        for number in numbers:
+            if number in self._where:
+                wanted.setdefault(self._where[number], set()).add(number)
+        found: dict[str, dict] = {}
+        for path, here in wanted.items():
+            for item in _read(path).get("events", ()):
+                number = str(item["record"].get("id"))
+                if number in here and item.get("detail") == AGENDA:
+                    found[number] = item["record"]
+        return found
+
+
+def _read(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.warning("%s: %s", path, exc)
+        return {}
+
+
+def read_journal(directory: Path, instance: str, identity: Identity) -> Known:
+    """What the journal of a site says has been fetched, oldest file first so that newer wins.
+
+    A look through the events for the user counts only if it was made for the same user.
+    """
+    known = Known()
+    if not directory.is_dir():
+        return known
+    for path in sorted(directory.iterdir()):
+        match = _JOURNAL_FILE.fullmatch(path.name)
+        if not match or match.group(2) != instance:
+            continue
+        data = _read(path)
+        if data.get("format") != FORMAT:
+            continue
+        fetched = datetime.strptime(match.group(1), _STAMP).replace(tzinfo=UTC)
+        mine_run = data.get("identity") == identity.as_dict()
+        for item in data.get("events", ()):
+            number = str(item.get("record", {}).get("id"))
+            if item.get("detail") == AGENDA:
+                known.agendas[number] = fetched
+                known._where[number] = path
+                if mine_run and data.get("selection", {}).get("mine"):
+                    known.scans[number] = (fetched, True)
+        scanned = data.get("scanned") or {}
+        if mine_run:
+            for verdict, numbers in (("mine", True), ("other", False)):
+                for number in scanned.get(verdict, ()):
+                    known.scans[str(number)] = (fetched, numbers)
+    return known
+
+
+def settled(event: dict, seen: datetime | None, days: int | None) -> bool:
+    """Whether an event ended long enough before ``seen`` for what was seen then to be all there will be."""
+    if days is None or seen is None:
+        return False
+    try:
+        end = date.fromisoformat(event["endDate"]["date"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return end + timedelta(days=days) <= seen.date()
+
+
+@dataclass
 class Result:
     """What running one view on one site came to."""
 
@@ -313,6 +392,8 @@ class Result:
     requests: int = 0
     #: Events the site would not give, though they were listed.
     denied: int = 0
+    #: Events left alone because they had settled.
+    settled: int = 0
 
     def summary(self) -> str:
         files = ", ".join(f"{n} {status}" for status, n in sorted(self.files.items()))
@@ -321,6 +402,8 @@ class Result:
             parts.append(f"{self.contributions} contributions")
         if files:
             parts.append(f"files: {files}")
+        if self.settled:
+            parts.append(f"{self.settled} settled events not asked for again")
         if self.denied:
             parts.append(f"{self.denied} events the site refused")
         return f"{self.instance}/{self.view}: " + ", ".join(parts) + f", {self.requests} requests"
@@ -434,6 +517,34 @@ def mine_among(
     return mine
 
 
+@dataclass
+class Collected:
+    """What a view selected from a site."""
+
+    #: Each as ``{"detail": ..., "record": ...}``, to be written to the journal.
+    events: list[dict]
+    #: Where in the category tree each event's category is.
+    paths: dict[str, list[dict]]
+    #: Agenda records fetched on an earlier run that need no fetching again, kept for their files.
+    reused: list[dict] = field(default_factory=list)
+    #: The events looked through for the user, by whether they are theirs.
+    scanned: dict[str, list[str]] = field(default_factory=lambda: {"mine": [], "other": []})
+    #: How many events were left alone because they were settled.
+    settled: int = 0
+
+
+def _days_of(events: Iterable[dict]) -> tuple[date | None, date | None]:
+    """The first day and last day of some events."""
+    starts, ends = [], []
+    for event in events:
+        try:
+            starts.append(date.fromisoformat(event["startDate"]["date"]))
+            ends.append(date.fromisoformat(event["endDate"]["date"]))
+        except (KeyError, TypeError, ValueError):
+            return None, None  # one that cannot be placed means the whole span must be looked through
+    return (min(starts), max(ends)) if starts else (None, None)
+
+
 def collect(
     client: Client,
     view: View,
@@ -442,15 +553,20 @@ def collect(
     since: date | None,
     until: date | None,
     progress: Callable[[str], None] = lambda message: None,
-) -> tuple[list[dict], dict[str, list[dict]]]:
-    """The events the view selects from a site, and the category paths seen.
+    known: Known | None = None,
+) -> Collected:
+    """The events the view selects from a site.
 
-    Each is a pair of the level of detail it was fetched with and the
-    event.  The events are listed first, for they can be listed a thousand
-    at a time; those that pass the title, if the view has one, are fetched
+    The events are listed first, for they can be listed a thousand at a
+    time; those that pass the title, if the view has one, are fetched
     again with their agendas if the view wants them, a few at a time.  Only
     then can the user's part in an event be seen, and ``mine`` applied.
+
+    With ``settle`` and what the journal ``known`` holds, an event that
+    ended long enough before it was last fetched is not fetched again, nor
+    looked through again for the user.
     """
+    known = known or Known()
     listed: dict[str, dict] = {}
     paths: dict[str, list[dict]] = {}
     for category in categories:
@@ -469,13 +585,41 @@ def collect(
         number: event for number, event in listed.items()
         if not pattern or pattern.search(str(event.get("title", "")))
     }
+    result = Collected([], paths)
     kept: dict[str, tuple[str, dict]] = {}
     wanted = list(chosen)
     if view.needs_agenda:
+        candidates = list(chosen)
         if view.mine:
-            wanted = mine_among(client, view, identity, chosen, categories, since, until, progress)
+            decided = {
+                number: known.scans[number][1] for number in chosen
+                if number in known.scans and settled(chosen[number], known.scans[number][0], view.settle)
+            }
+            to_scan = {number: event for number, event in chosen.items() if number not in decided}
+            if to_scan:
+                first, last = _days_of(to_scan.values())
+                # only the days of the events not yet looked through need listing,
+                # but no day outside the span: an event can begin before it and still overlap it
+                mine = mine_among(
+                    client, view, identity, to_scan, categories,
+                    max(first, since) if first and since else first or since,
+                    min(last, until) if last and until else last or until,
+                    progress,
+                )
+            else:
+                mine = []
+            result.scanned = {"mine": mine, "other": [n for n in to_scan if n not in set(mine)]}
+            result.settled += len(decided) - sum(decided.values())  # those known not to be theirs: skipped altogether
+            candidates = mine + [number for number, theirs in decided.items() if theirs]
+        wanted = [n for n in candidates if not settled(chosen[n], known.agendas.get(n), view.settle)]
+        left = [n for n in candidates if n not in set(wanted)]
+        if left and view.materials != "none":
+            have = known.records(left)
+            result.reused = [trim(have[n]) for n in left if n in have]
+            wanted += [n for n in left if n not in have]  # the journal that held it is gone
+        result.settled += len(left)
         # one at a time and trimmed at once: a site has more agendas than there is memory for
-        progress(f"agendas of {len(wanted)} events")
+        progress(f"agendas of {len(wanted)} events" + (f" ({len(left)} settled)" if left else ""))
         for count, event in enumerate(client.events_by_number(wanted, AGENDA), 1):
             if count % 100 == 0:
                 log.debug("%d of %d agendas", count, len(wanted))
@@ -485,7 +629,8 @@ def collect(
         kept.setdefault(number, ("events", trim(chosen[number])))
 
     found = sorted(kept.values(), key=lambda f: (f[1].get("startDate", {}).get("date", ""), int(f[1]["id"])))
-    return [{"detail": detail, "record": event} for detail, event in found], paths
+    result.events = [{"detail": detail, "record": event} for detail, event in found]
+    return result
 
 
 @dataclass(frozen=True)
@@ -635,11 +780,14 @@ def run_view(
             except IndicoError as exc:
                 log.warning("%s: who am I? %s", instance.name, exc)
         categories = resolve_categories(client, view, progress)
-        events, paths = collect(client, view, identity, categories, since, until, progress)
+        known = read_journal(journal, instance.name, identity) if view.settle is not None else None
+        got = collect(client, view, identity, categories, since, until, progress, known)
+        events, paths = got.events, got.paths
         files: list[dict] = []
         if view.materials != "none":
+            with_agendas = [e["record"] for e in events if e["detail"] == AGENDA]
             files = fetch_files(
-                client, instance.name, (e["record"] for e in events if e["detail"] == AGENDA),
+                client, instance.name, [*with_agendas, *got.reused],
                 view, identity, files_directory(settings), progress,
             )
     except IndicoError as exc:
@@ -656,16 +804,19 @@ def run_view(
             "favorites": view.favorites, "managing": view.managing, "looked_in": list(categories),
             "title": view.title, "detail": view.detail, "materials": view.materials,
             "since": since.isoformat() if since else None, "until": until.isoformat() if until else None,
+            "settle": view.settle,
         },
         "identity": identity.as_dict(),
         "user": user,
         "categories": paths,
         "events": events,
         "files": files,
+        **({"scanned": got.scanned} if view.mine else {}),
         "denied": [{"event": number, "error": error} for number, error in sorted(client.denied.items())],
     }
     result = Result(
-        instance.name, view.name, requests=client.requests, events=len(events), denied=len(client.denied)
+        instance.name, view.name, requests=client.requests, events=len(events), denied=len(client.denied),
+        settled=got.settled,
     )
     result.contributions = sum(1 for e in events for _ in contributions(e["record"]))
     for entry in files:
@@ -699,6 +850,8 @@ def describe(
         + (", only those I take part in" if view.mine else "")
         + (f", titled /{view.title}/" if view.title else ""),
     ]
+    if view.settle is not None:
+        lines.append(f"    leave alone events that ended {view.settle} days before they were last fetched")
     if view.materials != "none":
         limits = [f"{view.materials} files"]
         if view.types:

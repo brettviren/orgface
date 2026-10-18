@@ -198,7 +198,8 @@ A view is a table =[slurp.indico.view.NAME]=. Every key is optional.
 | =first=     | for =since = "incremental"=, where the very first run starts; default =all=                  |
 | =until=     | last day: =all=, =today=, =2025-03-31=, =+1y= (default)                                      |
 | =lookback=  | days before the last run that =incremental= starts from; default 14                          |
-| =window=    | days of events asked for at a time; default 366                                              |
+| =window=    | about how many days of events are asked for at a time; default 366                           |
+| =settle=    | =30d=, =4w=, =1y=: leave alone events that ended that long before they were last fetched      |
 
 With none of =category=, =event=, =favorites= and =managing=, the whole site is
 meant. =mine=,
@@ -274,6 +275,34 @@ Both need the =read:everything= scope: set =dashboard_token_passname= on the
 site to a token with it, or give the usual token that scope. =org slurp indico
 --check= says how many of each it can see, or why it cannot.
 
+** Not asking again
+
+Run twice, a view asks the site for the same things twice, and nothing in
+between helps: the site's answers carry no =ETag= or =Last-Modified= to ask
+"has this changed?" with, so there is no request cache that could be right. What
+can be known is that an event that is over cannot change much.
+
+=settle = "30d"= says so. An event whose last day was at least 30 days before
+the journal last had its agenda is not asked for again, and nor is the
+event, if =mine=, looked through again for you. The journal already holds
+what it needs: when each agenda was fetched, and for =mine= views (the
+=scanned= list) which events were looked through and whether they were yours.
+
+- An event is left alone only after a fetch that came 30 days (or whatever it
+  says) after it ended; one fetched too soon is fetched again, until a run
+  comes late enough. A run that finds nothing left to fetch does not ask the
+  site for any agenda.
+- Files are still fetched for a settled event, from the agenda the journal
+  holds, if the view wants them and they are not already there.
+- A look through for someone else (other =email= or =names=) does not count.
+- The listing of events is not skipped, since it is how new events are found,
+  and it is the cheap part; the look through for =mine= is narrowed to the days
+  of the events not yet looked through.
+- A settled event is not asked for even to see if its title was corrected. Run
+  the view without =settle= now and then if that matters.
+
+Without =settle=, as before, every agenda in the span is fetched every run.
+
 ** Running them
 
 =org slurp indico= runs every view on every site it applies to. Name some
@@ -339,7 +368,10 @@ The client copes with these, and the tests pin each:
   event level, and the agendas are fetched event by event, ten to a request
   (=export/event/1-2-3.json=).
 - A category lists the events below it as well; an event is listed in
-  every window that any of its days falls in, and is kept once.
+  every window that any of its days falls in, and is kept once. A last window
+  shorter than a quarter of =window= is joined to the one before, since an
+  empty window costs several requests however short it is: the default
+  span of a year and two weeks is one window, not two.
 - Cloudflare-style gateways refuse by user agent (above), and may refuse a
   few requests for a while when asked too often. A =403= that is not in
   Indico's own words (Indico's are JSON, with a =message=) is therefore

@@ -49,7 +49,7 @@ _INSTANCE_KEYS = (
 )
 _VIEW_KEYS = (
     "instance", "category", "event", "favorites", "managing", "mine", "title", "detail", "materials", "types",
-    "max_size", "since", "first", "until", "lookback", "window",
+    "max_size", "since", "first", "until", "lookback", "window", "settle",
 )
 
 
@@ -112,6 +112,9 @@ class View:
     lookback: int = 14
     #: Days of events asked for at a time.
     window: int = 366
+    #: An event that ended this many days before its agenda was last fetched is not asked
+    #: for again; None asks for every agenda in the span, every time.
+    settle: int | None = None
 
     @property
     def scoped(self) -> bool:
@@ -262,6 +265,7 @@ def _view(name: str, raw: Mapping[str, Any], where: str, instances: Mapping[str,
         until=_scalar(raw.get("until", "+1y"), str, f"{where} until"),
         lookback=_scalar(raw.get("lookback", 14), int, f"{where} lookback"),
         window=_scalar(raw.get("window", 366), int, f"{where} window"),
+        settle=_days(raw.get("settle"), f"{where} settle"),
     )
     if view.window < 1 or view.lookback < 0:
         raise ConfigError(f"{where}: window must be at least 1 day and lookback at least 0")
@@ -271,6 +275,18 @@ def _view(name: str, raw: Mapping[str, Any], where: str, instances: Mapping[str,
         except ConfigError as exc:
             raise ConfigError(f"{where} {key}: {exc}") from exc
     return view
+
+
+def _days(value: Any, where: str) -> int | None:
+    """A number of days given as ``30d``, ``4w``, ``1y`` or a bare number; ``never`` or None for none."""
+    if value is None or value is False or (isinstance(value, str) and value.strip().lower() in {"never", "none", ""}):
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    found = _RELATIVE.fullmatch(str(value).strip().lower())
+    if not found or found.group(1) == "-":
+        raise ConfigError(f"{where} must be a span such as 30d, 4w or 1y, or never")
+    return int(found.group(2)) * _UNIT_DAYS[found.group(3)]
 
 
 # -- days ---------------------------------------------------------------------

@@ -182,3 +182,10 @@ def test_the_file_is_written_read_only(tmp_path, world):
 def test_without_a_journal_the_error_says_so(tmp_path, world):
     result = orgface(tmp_path, "--stdout")
     assert "no Indico journal" in result.stdout + result.stderr
+
+
+def test_events_left_alone_as_settled_keep_their_agendas_in_the_file(tmp_path, world):
+    slurp(world, tmp_path, "agendas", category=1, detail="agenda")
+    slurp(world, tmp_path, "again", NOW.replace(hour=13), category=1, detail="agenda", settle="30d")
+    text = make(tmp_path)
+    assert "My talk" in text and "Their talk" in text

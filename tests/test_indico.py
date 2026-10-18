@@ -199,11 +199,21 @@ class TestWindows:
         ]
         assert list(windows(date(2025, 2, 1), date(2025, 1, 1), 4)) == []
 
+    def test_a_short_last_range_is_joined_to_the_one_before(self):
+        # a year and two weeks is one range, not a year and a stub
+        assert list(windows(date(2026, 10, 4), date(2027, 10, 18), 366)) == [(date(2026, 10, 4), date(2027, 10, 18))]
+        # but a long enough one stands alone
+        assert len(list(windows(date(2026, 1, 1), date(2027, 6, 30), 366))) == 2
+        assert list(windows(date(2025, 1, 1), date(2025, 1, 9), 8)) == [(date(2025, 1, 1), date(2025, 1, 9))]
+        assert list(windows(date(2025, 1, 1), date(2025, 1, 10), 8)) == [
+            (date(2025, 1, 1), date(2025, 1, 8)),
+            (date(2025, 1, 9), date(2025, 1, 10)),
+        ]
+
     def test_the_beginning_of_time_is_one_range_up_to_2000(self):
         found = list(windows(None, date(2001, 3, 1), 366))
         assert found[0] == (date(1970, 1, 1), date(1999, 12, 31))
-        assert found[1] == (date(2000, 1, 1), date(2000, 12, 31))
-        assert found[-1] == (date(2001, 1, 1), date(2001, 3, 1))
+        assert found[1] == (date(2000, 1, 1), date(2001, 3, 1))  # the 60 days left over are joined to 2000
         assert list(windows(None, date(1985, 1, 1), 366)) == [(date(1970, 1, 1), date(1985, 1, 1))]
 
 
@@ -436,6 +446,108 @@ class TestRunning:
             dump = journal(found.path)
             assert [e["record"]["id"] for e in dump["events"]] == ["1", "2", "3"]
             assert dump["user"]["full_name"] == "Brett Viren"
+
+
+class TestSettle:
+    """Events that have ended are not asked for again."""
+
+    @staticmethod
+    def world():
+        return with_downloads(site())
+
+    def run(self, server, tmp_path, now=NOW, **options):
+        options = {"category": 1, "since": "2025-01-01", "until": "2026-12-31", "detail": "agenda", **options}
+        return core.run_view(instance(server), view(**options), settings(tmp_path), client=client(server), now=now)
+
+    @staticmethod
+    def asked(server, what):
+        return [r for r in server.requests if what in r]
+
+    def test_an_agenda_of_an_event_long_over_is_not_fetched_again(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path)
+            server.requests.clear()
+            again = self.run(server, tmp_path, now=NOW.replace(hour=13), settle="30d")
+            assert self.asked(server, "export/event/") == []
+            assert again.settled == 2 and "2 settled events not asked for again" in again.summary()
+            assert journal(again.path)["events"] == []
+
+    def test_without_settle_everything_is_asked_for_again(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path)
+            server.requests.clear()
+            self.run(server, tmp_path, now=NOW.replace(hour=13))
+            assert len(self.asked(server, "export/event/")) == 1  # both events, one request
+
+    def test_an_agenda_fetched_too_soon_after_the_event_is_fetched_again_later(self, tmp_path):
+        with self.world() as server:
+            soon = NOW.replace(month=3, day=7)  # the workshop ended on the 6th
+            self.run(server, tmp_path, now=soon, since="2026-03-01", settle="30d")
+            # fetched on the 7th, on the 20th and on 10 April, the last after the 5th of April
+            # when the workshop settled; from then on it is left alone
+            for when, expect in ((soon.replace(day=20), 1), (NOW.replace(month=4, day=10), 1), (NOW, 0), (NOW.replace(hour=14), 0)):
+                server.requests.clear()
+                self.run(server, tmp_path, now=when, since="2026-03-01", settle="30d")
+                assert len(self.asked(server, "export/event/")) == expect, when
+
+    def test_files_of_settled_events_are_still_had_from_the_agenda_already_kept(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path)  # agendas, but no files
+            server.requests.clear()
+            later = self.run(server, tmp_path, now=NOW.replace(hour=13), settle="30d", materials="mine")
+            assert self.asked(server, "export/event/") == []
+            assert [f["filename"] for f in journal(later.path)["files"] if f["status"] == "ok"] == ["mine.pdf"]
+            assert later.files == {"ok": 1, "skipped": 1}
+
+    def test_events_looked_through_for_the_user_are_not_looked_through_again(self, tmp_path):
+        with self.world() as server:
+            first = self.run(server, tmp_path, mine=True, settle="30d")
+            assert journal(first.path)["scanned"] == {"mine": ["2"], "other": ["1"]}
+            server.requests.clear()
+            again = self.run(server, tmp_path, mine=True, settle="30d", now=NOW.replace(hour=13))
+            assert self.asked(server, "subcontributions") == [] and self.asked(server, "export/event/") == []
+            assert again.settled == 2 and journal(again.path)["events"] == []
+
+    def test_only_the_days_of_new_events_are_looked_through(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path, mine=True, settle="30d")
+            server.events[6] = fake.FakeEvent(6, "New", "2026-06-01", category=3)
+            server.requests.clear()
+            again = self.run(server, tmp_path, mine=True, settle="30d", now=NOW.replace(hour=13))
+            listings = self.asked(server, "subcontributions")
+            assert listings and all("from=2026-06-01&to=2026-06-01" in r for r in listings)
+            assert journal(again.path)["scanned"] == {"mine": [], "other": ["6"]}
+
+    def test_a_look_through_for_someone_else_does_not_count(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path, mine=True, settle="30d")
+            server.requests.clear()
+            stranger = Instance("fnal", server.url, emails=("other@x.org",), names=("Doe, John",))
+            core.run_view(
+                stranger, view(category=1, since="2025-01-01", until="2026-12-31", mine=True, settle="30d"),
+                settings(tmp_path), client=client(server), now=NOW.replace(hour=13),
+            )
+            assert self.asked(server, "subcontributions")
+
+    def test_the_old_journal_is_read_without_complaint_when_a_file_is_not_json(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path, settle="30d")
+            (tmp_path / "indico" / "journal" / "20260101T000000Z~fnal~broken.json").write_text("{")
+            self.run(server, tmp_path, now=NOW.replace(hour=13), settle="30d")
+
+    def test_settle_is_a_span(self):
+        assert view().settle is None
+        assert view(settle="30d").settle == 30
+        assert view(settle="4w").settle == 28
+        assert view(settle="never").settle is None
+        assert view(settle=7).settle == 7
+        for bad in ("soon", "-3d", True):
+            with pytest.raises(ConfigError, match="settle"):
+                view(settle=bad)
+
+    def test_describe_says_so(self, tmp_path):
+        text = core.describe(Instance("fnal", "https://x"), view(settle="30d"), settings(tmp_path))
+        assert "leave alone events that ended 30 days before they were last fetched" in text
 
 
 class TestDashboard:

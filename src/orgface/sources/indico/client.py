@@ -354,8 +354,9 @@ def parse_dashboard_categories(page: str) -> dict[int, tuple[str, bool]] | None:
 
 
 def windows(since: date | None, until: date | None, days: int) -> Iterator[tuple[date, date]]:
-    """Cover the days from ``since`` to ``until`` with ranges of at most ``days``.
+    """Cover the days from ``since`` to ``until`` with ranges of about ``days``.
 
+    A last range shorter than a quarter of that is joined to the one before it.
     Neither end need be known.  A missing ``since`` is the beginning of
     Indico's world: its first events are from the 1980s and few in number, so
     everything before 2000 is a single range.  A missing ``until`` is a year
@@ -367,10 +368,16 @@ def windows(since: date | None, until: date | None, days: int) -> Iterator[tuple
         end = min(last, date(1999, 12, 31))
         yield date(1970, 1, 1), end
         first = end + timedelta(days=1)
+    pieces: list[tuple[date, date]] = []
     while first <= last:
         end = min(last, first + timedelta(days=days - 1))
-        yield first, end
+        pieces.append((first, end))
         first = end + timedelta(days=1)
+    # a short piece at the end costs as many requests as a long one: join it to the one before
+    if len(pieces) > 1 and (pieces[-1][1] - pieces[-1][0]).days + 1 < days // 4:
+        previous = pieces.pop(-2)
+        pieces[-1] = (previous[0], pieces[-1][1])
+    yield from pieces
 
 
 def _query(params: dict[str, Any]) -> str:
