@@ -1312,6 +1312,10 @@ github = [
     { name = "hpi", extra = ["optional"] },
     { name = "orger" },
 ]
+indico = [
+    { name = "hpi", extra = ["optional"] },
+    { name = "orger" },
+]
 inspirehep = [
     { name = "hpi", extra = ["optional"] },
     { name = "orger" },
@@ -1330,7 +1334,7 @@ service = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "orgface", extra = ["github", "inspirehep", "orgfs", "semantic", "service"] },
+    { name = "orgface", extra = ["github", "indico", "inspirehep", "orgfs", "semantic", "service"] },
     { name = "pytest" },
 ]
 
@@ -1341,20 +1345,22 @@ requires-dist = [
     { name = "fastmcp", marker = "extra == 'service'", specifier = ">=3.4.7" },
     { name = "ghexport", marker = "extra == 'github'", git = "https://github.com/karlicoss/ghexport" },
     { name = "hpi", extras = ["optional"], marker = "extra == 'github'" },
+    { name = "hpi", extras = ["optional"], marker = "extra == 'indico'" },
     { name = "hpi", extras = ["optional"], marker = "extra == 'inspirehep'" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "org-parser", marker = "extra == 'orgfs'", specifier = ">=0.28.0" },
     { name = "orger", marker = "extra == 'github'" },
+    { name = "orger", marker = "extra == 'indico'" },
     { name = "orger", marker = "extra == 'inspirehep'" },
     { name = "pydantic", specifier = ">=2.13.4" },
     { name = "sqlite-vec", marker = "extra == 'semantic'", specifier = ">=0.1.9" },
     { name = "tree-sitter", marker = "extra == 'orgfs'", specifier = ">=0.25,<0.26" },
 ]
-provides-extras = ["orgfs", "semantic", "service", "github", "inspirehep"]
+provides-extras = ["orgfs", "semantic", "service", "github", "inspirehep", "indico"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "orgface", extras = ["orgfs", "semantic", "service", "github", "inspirehep"] },
+    { name = "orgface", extras = ["orgfs", "semantic", "service", "github", "inspirehep", "indico"] },
     { name = "pytest", specifier = ">=8" },
 ]
 

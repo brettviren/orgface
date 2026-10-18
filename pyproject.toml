@@ -46,6 +46,12 @@ inspirehep = [
     "orger",
     "HPI[optional]",
 ]
+# Likewise: slurping needs nothing, making org needs my.indico and
+# orger.modules.indico.
+indico = [
+    "orger",
+    "HPI[optional]",
+]
 
 [build-system]
 # 77.0.3 is the first release supporting PEP 639 license expressions.
@@ -65,7 +71,7 @@ dev = [
     "pytest>=8",
     # The tests cover every backend and both service front ends, so a
     # development area needs the extras a user picks and chooses.
-    "orgface[orgfs,semantic,service,github,inspirehep]",
+    "orgface[orgfs,semantic,service,github,inspirehep,indico]",
 ]
 
 [tool.pytest.ini_options]

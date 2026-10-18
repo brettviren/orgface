@@ -7,6 +7,7 @@
 #+source: src/orgface/commands/slurp.py
 #+source: src/orgface/sources/github/
 #+source: src/orgface/sources/inspirehep/
+#+source: src/orgface/sources/indico/
 
 Gets data from a [[file:sources.org][source]] and keeps it on this computer. A source is a
 subcommand, so what there is to slurp is what =--list= shows.
@@ -16,6 +17,8 @@ org slurp --list                          # the sources, installed or not
 org slurp github recent                   # GitHub's API, into a dated file
 org slurp github archive export.tar.gz    # an account export's metadata
 org slurp inspirehep --author Brett.Viren.1   # one author's InspireHEP data
+org slurp indico                          # the views of the config, on every Indico site
+org slurp indico --category 10 --since -30d   # a view made on the spot
 #+end_src
 
 What is kept is the exporter's own output, not a digest of it. A fix to
@@ -112,6 +115,34 @@ directory = "~/.local/share/orgface/slurp/inspirehep"
 
 HPI's configuration has to name the directory as the =export_path= of its
 =inspirehep=.
+
+* indico
+
+Needs no extra and no key for what is public: the export API of
+[[https://getindico.io][Indico]] sites is asked with the standard library. Any number of sites are
+kept, and any parts of them, as a journal of files that are never changed;
+=org slurp indico --plan= says what the views would ask for and
+=--check= whether each site answers and who it thinks you are. Sites, views,
+credentials and their scopes, and how runs combine are in [[file:indico.org][Indico]].
+
+#+begin_src conf-toml
+[slurp.indico]
+directory = "~/.local/share/orgface/slurp/indico"   # journal/ and files/
+# pause   = 300     # milliseconds between requests
+
+[slurp.indico.instance.fnal]
+url = "https://indico.fnal.gov"
+email = "you@example.org"
+# token_passname = "indico/fnal"
+
+[slurp.indico.view.mine]
+mine = true
+materials = "mine"
+since = "incremental"
+#+end_src
+
+HPI's configuration has to name =DIRECTORY/journal= as the =export_path= of its
+=indico=.
 
 * Related
 

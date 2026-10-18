@@ -1,0 +1,387 @@
+#+title: Indico
+#+filetags: :user:sources:indico:
+#+summary: Keeping parts of several Indico sites -- events, agendas, slides -- and making org of them.
+#+audience: user
+#+status: current
+#+updated: 2026-10-18
+#+source: src/orgface/sources/indico/
+#+source: src/orgface/httpclient.py
+
+[[https://getindico.io][Indico]] is the event system of CERN and of many laboratories and universities:
+each has its own site, with its own users and its own events. The =indico=
+[[file:sources.org][source]] keeps what you choose of any number of sites, and
+makes one org file of it.
+
+#+begin_src sh
+org slurp indico --check              # does each site answer, and who does it think I am?
+org slurp indico --plan               # what would the views ask for?
+org slurp indico                      # run the views of the config
+org slurp indico mine -i fnal         # one view, on one site
+org slurp indico --event 8406 --detail agenda --materials all    # a view made on the spot
+org orger indico --to ~/org/orger/indico.org
+#+end_src
+
+It is not built on the =indico-client= package, which is the client of
+indico.io, a different company. Indico's own HTTP API is small, and a slurp
+wants its records as they come, so the client is in
+=src/orgface/sources/indico/client.py= and needs only the standard library.
+
+* The two halves
+
+Unlike a person's profile on a service, a site is far too big to keep whole,
+and what is wanted of it varies: the events of one category and no more, the
+agendas of some months, the slides of a single workshop. So:
+
+- What to keep is described by /views/. Running a view /adds/ what it finds
+  to what earlier runs of any view kept. Views may overlap, and be run in
+  any order and at any time.
+- What a run finds goes into a /journal/ of files that are never changed
+  afterwards. The org file is made from the journal, and made again whenever
+  you like.
+
+* Sites
+
+Each site is a table =[slurp.indico.instance.NAME]=; the name is yours, and
+is used in file names and in org IDs, so it should not change.
+
+#+begin_src conf-toml
+[slurp.indico]
+directory = "~/.local/share/my/indico"   # the journal, and the files; HPI reads it
+# pause   = 300                          # milliseconds between requests
+
+[slurp.indico.instance.fnal]
+url            = "https://indico.fnal.gov"
+email          = "bv@bnl.gov"            # or a list; any of them may be yours
+username       = "bv"                    # the (federated) login there; for the record
+names          = ["Viren, Brett"]        # how events spell you when they hide your email
+user_agent     = "curl/8.5.0"            # see below
+token_passname = "gov/fnal/indico-token" # first line of `pass gov/fnal/indico-token`
+
+[slurp.indico.instance.bnl]
+url      = "https://indico.bnl.gov"
+email    = "bv@bnl.gov"
+username = "bviren"
+#+end_src
+
+The keys: =url=, =email=, =username=, =names=, =user_agent=, =pause= (this
+site's own, in milliseconds), and the credentials =token=, =api_key=,
+=secret_key=, each with a =..._passname= sibling. A key that is not one of
+these is an error.
+
+** Who you are
+
+Indico shows a person as a name and, when the person lets it, the MD5 of
+their email address. So an event is /yours/ -- you chair it, or speak at it,
+or are an author of a talk or sub-talk at it -- if the hash of one of your
+=email= addresses is on you, or the name is one of =names=. Say both. Nothing
+about you is sent to the site: the comparison is made here, on what it sent.
+(Conveners of a session are found only in the sessions, which are too costly to
+look through; so an event where you convene a session and do nothing else is
+not found by =mine=, though it is marked =mine= in the org file once its
+agenda has been kept by some view.)
+
+** How =mine= picks the events
+
+Indico has no way to ask for the events a person takes part in; the
+export API is only a list of events, by category and day. So =mine= is a
+/filter/, not a selection, and it is worth knowing what it looks through:
+
+1. The events in the view's =category= (the whole site, if none) between =since= and
+   =until= are listed, and those whose =title= matches, if the view has one,
+   are kept. Nothing about people yet.
+2. Those events are listed again /with their talks and the people in them/, a
+   category and a year at a time, which is about four times cheaper per event
+   than asking for events one by one. Each is tested against you. Any event
+   this listing happened to miss is asked for by number, so none escapes.
+3. Only the events that matched have their agendas fetched, with files, to be
+   kept.
+
+So most of the events a =mine= view /looks at/ are not yours and are not kept.
+Narrow what it looks at with =category=, =title= and =since=; a run that
+logs =looking through category 0= is scanning the whole site.
+
+** Credentials
+
+Without any, the site shows what is public, and that is often a good deal.
+For the rest it needs to know who is asking, and Indico has two flavours of
+credential. A site may offer either or both.
+
+*Personal access token* (=token=, =token_passname=). A string starting with
+=indp_=, made at =https://SITE/user/tokens/=, sent as a bearer token. It has
+/scopes/, which say what it may do; the page lists those the site offers.
+Choose the fewest:
+
+Indico 3.3 has six (read in its source, =indico/core/oauth/scopes.py=):
+
+- =read:legacy_api= -- the "classic API (read only)": the export API that all
+  of this uses. Needed.
+- =read:user= -- "user information (read only)"; lets =--check= say who the
+  token is for. Optional, but it is the quickest way to find that a token is
+  wrong.
+- Not =write:legacy_api= (can change events), not =registrants= (shows the
+  personal details of the people registered for events), and not
+  =read:everything= or =full:everything= (all of your access, read-only or
+  not). Nothing here uses them.
+
+A token can be given an expiry, which is a good idea; when it passes,
+requests start to fail with 401 or 403 and =--check= will say so.
+
+*API key* (=api_key=, =secret_key=), the older kind, made at
+=https://SITE/user/api/=. It is sent as =apikey=. If the site makes
+"persistent signatures" (the secret key) obligatory, add =secret_key= and
+every request is timestamped and signed.
+
+The token or key is the setting itself if there is one, else the first line
+of the =pass= entry named by its =..._passname=, as for the other sources.
+There are no environment variables, since a site is a table, not a
+single value. Keep them in =pass=, not in the file. A credential is sent only to the site it belongs to: a file whose
+address is on another host is refused, and a redirect to another host drops
+it.
+
+/What has been checked./ Everything public, on indico.fnal.gov, indico.bnl.gov
+and indico.cern.ch. The bearer token and API key paths are tested against a
+stand-in server, and are written from Indico's documentation, but have not been
+tried against a site. Run =org slurp indico --check= first. In particular
+it is not known whether a token with only =read:legacy_api= is allowed to
+/download/ attached files of protected events. If those come back as errors
+(the journal says =error: ... 403= or an HTML login page), try an =api_key=,
+which Indico accepts on file addresses.
+
+** Protected events, passwords and access keys
+
+The export API gives you what the user the token belongs to can see, and
+silently leaves out the rest: a list of events, or a request for events by
+number, simply does not contain an event the user may not access. (Indico's
+source, =modules/events/api.py=, filters with =can_access(user)= and raises
+nothing.)
+
+An event with an /access key/ (a password the organizers hand out) is one of
+those. The key is remembered in the web session of the browser that entered it
+(=session['access_keys']=), and the API has no parameter to give it. There is
+therefore no setting that could make orgface read such an event with its key,
+and none is offered; the same goes for events visible to you only through a
+membership that a web login confers and a token does not. Such an event can
+be recognised by being missing from =org slurp indico= while the browser shows
+it. A browser tab that has the key cached explains why it opens there.
+
+** User agents
+
+Some sites have a gateway in front of Indico that refuses programs it does
+not know. FNAL's does: it answers =403= to Python's user agent, to a
+browser's, and to orgface's, but not to =curl='s. Hence =user_agent =
+"curl/8.5.0"= above. If a site answers =403= to everything including
+=--check=, this is the first thing to try. It is a per-site setting because
+other sites have no such rule.
+
+* Views
+
+A view is a table =[slurp.indico.view.NAME]=. Every key is optional.
+
+| key         | meaning                                                                                      |
+|-------------+----------------------------------------------------------------------------------------------|
+| =instance=  | a site, or a list of them; default every site                                                |
+| =category=  | a category number, or a list; each /with everything below it/                                |
+| =event=     | an event number, or a list; wherever they are, and whatever the days                         |
+| =mine=      | =true= keeps only events you take part in                                                    |
+| =title=     | a regular expression; keeps only events whose title matches it, ignoring case                |
+| =detail=    | =events= (default) or =agenda= -- also the sessions, talks, speakers and files                |
+| =materials= | =none= (default), =mine= (files of talks you give), or =all=; downloads them                |
+| =types=     | download only these: extensions (=pdf=) or media types                                       |
+| =max_size=  | download nothing bigger; default =50MB=; =none= for no limit                                  |
+| =since=     | first day: =all= (default), =incremental=, =2025-03-01=, =-90d=, =-1y=                       |
+| =first=     | for =since = "incremental"=, where the very first run starts; default =all=                  |
+| =until=     | last day: =all=, =today=, =2025-03-31=, =+1y= (default)                                      |
+| =lookback=  | days before the last run that =incremental= starts from; default 14                          |
+| =window=    | days of events asked for at a time; default 366                                              |
+
+With neither =category= nor =event=, the whole site is meant. =mine=,
+=materials= other than =none=, and =detail = "agenda"= all need each event's
+agenda, so they fetch it. A =title= is applied before that, so only the
+events that match have their agendas fetched, which is what makes it cheap
+to say "all the agendas of the DUNE collaboration meetings".
+
+Some examples, each a use that came up:
+
+#+begin_src conf-toml
+# all the events of a category, and nothing more: refreshed weekly
+[slurp.indico.view.experiments]
+instance = "fnal"
+category = [10]
+since    = "incremental"
+first    = "2020-01-01"
+
+# the agendas, for the days of one meeting series
+[slurp.indico.view.sc-agendas]
+instance = "fnal"
+category = [10]
+title    = "S&C"
+detail   = "agenda"
+since    = "2025-01-01"
+until    = "today"
+
+# the whole of a special event: agenda and every slide
+[slurp.indico.view.workshop]
+instance  = "fnal"
+event     = 8406
+detail    = "agenda"
+materials = "all"
+
+# everything I take part in, with my own slides
+[slurp.indico.view.mine]
+mine      = true
+materials = "mine"
+since     = "incremental"
+first     = "2012-01-01"
+#+end_src
+
+** Running them
+
+=org slurp indico= runs every view on every site it applies to. Name some
+views to run just those, and =-i NAME= to limit the sites. =--category=,
+=--event=, =--mine= and =--title= make a view on the spot, called =adhoc=,
+which is then the only one run; with it go =--detail=, =--materials=,
+=--since= and =--until=.
+
+A site that fails does not stop the others. Each run is reported with what
+it found, and the command fails at the end if any did.
+
+** Incremental
+
+Indico cannot be asked what changed. A view with =since = "incremental"= asks
+for the events whose days are after the day the same view was last run on the
+same site, less =lookback= days, so as to catch what was added or corrected
+about recent events. Anything older than that is not looked at again; run the
+view with an explicit =since= to do so.
+
+* The journal
+
+Each run of a view on a site writes one file in =DIRECTORY/journal=,
+=20261018T114720Z~fnal~mine.json=: when, where, which view. It is never
+changed afterwards. It holds the =selection= that was made, your =identity=,
+who the credentials were for, the category paths seen, the events as the site
+gave them (each marked with the =detail= it was fetched with), and what became
+of each file. Records are kept as the API gave them, minus the deprecated
+=material= field, which repeats the attached files, and the copy of the whole
+event that every session carries.
+
+Files go to =DIRECTORY/files/SITE/eEVENT/aATTACHMENT-CHECKSUM/NAME=, and are
+not fetched again if that file is there. A file that changed on the site
+has a new checksum, so the new version is kept beside the old one.
+
+** Combining
+
+Reading the journal is HPI's job (=my.indico=). For each event:
+
+- the event itself -- title, dates, chairs, description -- is from the
+  /newest/ run that fetched it;
+- its agenda is from the newest run that fetched an /agenda/.
+
+So a view that fetched only events does not hide the agenda that an earlier
+one fetched, a later view corrects the event, and a view that fetches a
+different part of the site never removes anything. A file keeps the local copy
+an earlier run made even if a later run skipped it (a lower =max_size=, say).
+
+Nothing is ever deleted, which has a consequence: an event that is cancelled
+and removed from the site stays in the journal. Delete the journal files you
+no longer want, and the files they point at; HPI and the org file follow.
+
+** What the site makes difficult
+
+The client copes with these, and the tests pin each:
+
+- =limit= is applied /before/ events you may not see are removed. A page of
+  1000 can hold 40 events, or none, with more still to come. So the end of a
+  listing is several empty pages in a row, not a short one. A very long run
+  of protected events in a single window could end a listing too early;
+  =window = 31= makes that less likely.
+- The size of a page is capped, differently for each level of =detail=
+  (1000 events, but only 100 with their sessions). So listing is done at the
+  event level, and the agendas are fetched event by event, ten to a request
+  (=export/event/1-2-3.json=).
+- A category lists the events below it as well; an event is listed in
+  every window that any of its days falls in, and is kept once.
+- Cloudflare-style gateways refuse by user agent (above), and may refuse a
+  few requests for a while when asked too often. A =403= that is not in
+  Indico's own words (Indico's are JSON, with a =message=) is therefore
+  tried again after a growing wait, then the request is split in two and
+  again until the event it dislikes is alone; that event is set aside and
+  noted under =denied= in the journal, with what was said and who said it.
+  The run goes on and does not fail because of it, and the event is kept as
+  the event alone, without its agenda. A refusal in Indico's own words
+  (a bad token, say) is final at once.
+- The time is the server's, not a limit: it takes about 0.15 s an event
+  whatever the size of the batch (10 events took 1.6 s, 100 took 10 to 28 s),
+  so a request every second means a server busy with ten events, not a
+  throttle, and more events to a request do not make it faster. They make
+  each request longer and one refusal more costly. Nothing here asks for
+  two things at once; doing so would be the way to go faster, and the way to
+  be refused.
+- Agendas are slow for the site to make: about 0.6 s an event at FNAL. Listing
+  the 3500 public events of that site since 2012 took 3.5 minutes; fetching all
+  their agendas takes the better part of an hour. That is why =since=, =first=,
+  =title= and =category= exist: the first run of a broad view with =mine= is
+  the expensive one, and =incremental= makes the rest cheap. A run logs its
+  progress (=-L info=) and a node of =org run= should be given a long timeout.
+
+* The org file
+
+#+begin_src sh
+org orger indico --to ~/org/orger/indico.org
+#+end_src
+
+needs the =indico= extra and the =my.indico= and =orger.modules.indico= of the
+HPI and orger forks (=install.sh=). HPI's config must name the journal:
+
+#+begin_src python
+class indico:
+    export_path = '~/.local/share/my/indico/journal'
+#+end_src
+
+The file has a heading for each site; below it the categories as a tree; in
+each category its events, newest first; in each event, when it has an agenda,
+the talks, with speakers, the files and the sub-contributions. A file that was
+downloaded is linked as =file:=, one that was not as its address on the site.
+Events and talks you take part in are tagged =mine=.
+
+** Links that last
+
+The file is made again, whole, whenever the journal grows, and what is in it
+changes with what has been slurped. So that does not break anything that
+refers to it:
+
+- There is one file, =indico.org=, for all sites, whatever has been slurped.
+- Every entry has an =ID= that is a UUID derived from its address on the site,
+  and a =CUSTOM_ID= made from the site's own numbers; neither depends on
+  which view found the entry, on its title, or on where it is in the file.
+
+| entry            | =CUSTOM_ID=                              |
+|------------------+------------------------------------------|
+| site             | =indico_fnal=                            |
+| category         | =indico_fnal_cat10=                      |
+| event            | =indico_fnal_e8406=                      |
+| talk             | =indico_fnal_e8406_c107311=              |
+| sub-contribution | =indico_fnal_e8406_c107311_s1=           |
+
+Talk numbers are those in the site's URLs, which are unique on the site, not
+the shorter number the event gives its talks (kept as =FRIENDLY_ID=). From
+another org file, =[[file:indico.org::#indico_fnal_e8406][the workshop]]= works,
+and =[[id:...]]= does once the file is in =org-id-extra-files=. The names of
+sites are part of the IDs: choose them once.
+
+The whole of a large site is a large file; slurp what you will use.
+
+* Not yet
+
+This is the first phase, which keeps events, agendas and files. Planned, and
+not built: nodes of the =org run= graph for converting the downloaded files
+(PDF, slides, documents) to text kept beside them, for adding the org file and
+that text to the =org store= and embedding it for keyword and semantic search,
+and for other kinds of processing; those will be the first nodes that are
+neither =slurp= nor =orger=. The journal keeps each file's address and the
+site's checksum so that they can tell what has already been done.
+
+* Related
+
+- [[file:command-slurp.org][org slurp]] :: the command.
+- [[file:command-orger.org][org orger]] :: the org file.
+- [[file:sources.org][Sources]] :: configuration and secrets in general, and adding a source.

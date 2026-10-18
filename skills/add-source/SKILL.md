@@ -44,7 +44,15 @@ upstream as pull requests); orgface depends on them, never the reverse.
    client in orgface (`sources/NAME/client.py`) and have HPI read the
    dumps itself (HPI's `MODULE_DESIGN.org` allows a module to contain its own
    parsing).  Do not add a dependency on a third-party client library
-   unless it does exactly what is needed.
+   unless it does exactly what is needed.  **Check that a package is what
+   its name says** before depending on it: `indico-client` on PyPI is the
+   client of indico.io, a machine learning company, not of the Indico event
+   system.  Look at its summary, home page and a few lines of its source
+   (`uv pip install` it into a scratch venv under the scratchpad, not into
+   the project), and search for what the service's own community uses.
+   Reuse `orgface.httpclient.JsonClient` (pause, retries, `Retry-After`,
+   atomic downloads, credentials that never follow a redirect to another
+   host) for a DIY client instead of writing another retry loop.
 2. **Make real requests before designing anything.**  Use `curl` and
    `python -m json.tool`.  Find out: authentication; pagination; page-size
    limit; rate limits (and the status code and header used to signal them);
@@ -58,7 +66,17 @@ upstream as pull requests); orgface depends on them, never the reverse.
    another (then fetch one record at a time).  Check the real data for
    inconsistencies you will have to absorb (the same collaboration
    appearing with and without a record number; dates that are only a year).
-   Save representative responses in the scratchpad.
+   Save representative responses in the scratchpad.  Probe the *limits* of
+   what you send: the largest page, whether it depends on a detail level,
+   whether the page limit is applied before or after items the caller may not
+   see are filtered out (then a short page does not mean the end, and an
+   empty one may not either), and which user agents a gateway in front of the
+   service lets through (one site refused Python, browsers and orgface, and
+   allowed `curl`).  Compare two ways of getting the same set until they
+   agree; one way returned a fifth of what the other did.  Without the
+   credentials a real use needs, say so, build what can be checked
+   (`--plan`, `--check`) and test the credential paths against a stand-in
+   server, and write in the docs which parts have not met the real service.
 3. **Check which repositories are writable.**  Run `touch` in each.  Under
    a sandbox HPI and orger may be read-only: say so up front, stage the new
    files in a writable directory laid out like the repositories
@@ -92,6 +110,17 @@ upstream as pull requests); orgface depends on them, never the reverse.
   dump (`--include seminars`) does not hide the rest.  Do not union records
   across days: a paper removed from the profile would live on.  *Event
   streams* (GitHub): union the files and de-duplicate by event id.
+  *Observations of parts of something too big to keep whole* (Indico: many
+  sites, and each run sees the pieces its view selects): a *journal*.  One
+  immutable file per run, named for when, where and what
+  (`20261018T114720Z~fnal~mine.json`; `dumps.write_json`), each record
+  marked with how much of it was fetched.  Reading puts them together
+  oldest first, per record and per part: the newest observation of the
+  record wins, and the newest observation *that has a part* wins that part,
+  so a later, shallower view never hides what an earlier, deeper one
+  fetched.  Nothing is deleted; say that in the docs.  Downloaded files go
+  outside the directory HPI reads, at a path made from the service's own
+  ids and checksum so that the same bytes land in the same place.
 - Keep `fetched` and each record's own update timestamp for debugging.
 - Request only needed fields.  Unbounded fields (an author list of 3000
   names) can make a response a thousand times bigger than the rest.
@@ -191,7 +220,13 @@ if __name__ == '__main__':
   them out from one registry that suffixes clashes), and made of letters,
   digits, `_`, `.`, `-` so `[[#id]]` works.  Cross-reference within the file
   with `[[#custom-id][title]]`.  Test that ids are unique, links all
-  resolve, and two runs give identical output.  Which records belong
+  resolve, and two runs give identical output.  When what is slurped grows
+  over time (views), derive IDs and CUSTOM_IDs only from the service's own
+  numbers, never from titles, from which view found the entry or from its
+  place in the file, and test that every ID of the file made after one view
+  is unchanged, with the same CUSTOM_ID, after more views are added.  Mind
+  which of a service's numbers is unique (a talk's number within its event
+  is not the one in its URLs).  Which records belong
   together (papers of an experiment) is data and comes from HPI, not from
   orger.
 - Do not parse JSON here.  If orger needs something HPI does not offer, add
@@ -224,6 +259,19 @@ sources/NAME/client.py     (DIY exporter only) HTTP + pagination; no Click, no c
   A secret gets `secret=True` and a sibling `KEY_passname` setting; resolve
   with `passstore.secret()`.  Settings put in the wrong half's table are an
   error by design.
+- A source with several *instances* (sites, accounts) or several named
+  *selections* (views) keeps them as sub-tables
+  (`[slurp.NAME.instance.fnal]`, `[slurp.NAME.view.mine]`).  Declare each as
+  one setting (`instance`, `view`) whose coercer reads the whole table into
+  frozen dataclasses and rejects an unknown key, a bad value or a name that
+  cannot go in a file name, saying which table.  Their secrets use
+  `KEY_passname` keys inside the sub-table; there are no environment
+  variables for them.  Check a view's references to instances when the
+  config is loaded, not when it is run.
+- Give a source with a selection `--plan` (say what would be asked, ask
+  nothing), `--check` (does it answer, whom does it think I am), the
+  ability to name views, and a way to make one on the spot.  One failing
+  instance must not stop the others; fail at the end, and say how many.
 - Raise `NAMEError` from core; the CLI turns it into `click.ClickException`.
 - **Reuse, do not copy.**  Shared helpers live outside the source packages:
   `orgface.dumps` (atomic dated JSON files, default directories) and
@@ -297,6 +345,26 @@ snippet and ask, or edit it only when allowed.
   (`docs/org/sources.org` used `inspirehep` for a hypothetical plugin); search
   for the name before starting and rename the example.
 
+- A package with the service's name on PyPI that is another product's
+  client (Step 0).
+- Believing a short page is the last one when the service filters after it
+  pages; ending a listing on a run of empty pages instead, and testing with a
+  stand-in that puts invisible items before each visible one.
+- A page limit that differs by detail level, found only by asking for more.
+- Guessing what a service's errors mean.  When the service is open source,
+  fetch its release (a wheel on PyPI is a zip: read it, do not install it)
+  and read the code that raises them: it settled that Indico's export API
+  never refuses for lack of access, so a 403 was a gateway's, and that its
+  event access keys live in the web session, so no setting could pass them.
+  Quote what a refusal said and who said it (`Server` header, HTML title).
+- Treating a filter as a selection.  A `--mine` that must look at everything
+  to find a few costs what everything costs; find the cheapest listing that
+  shows what the filter needs, and say in the docs what is looked through.
+- `uv run` re-syncs the environment and removes the editable HPI and orger
+  installs; after `uv pip install -e ...` use `uv run --no-sync` for tests,
+  ruff and mypy.
+- Forgetting that a first run of a broad view may take a long time: log one
+  line per window of work, and give the run node a generous timeout.
 - Read-only sibling repositories under a sandbox (see Step 0).
 - Writing the temp file inside the dump directory: HPI reads it as a dump.
 - Importing `orger`/`my`/`ghexport` at module top in orgface: breaks `--list`

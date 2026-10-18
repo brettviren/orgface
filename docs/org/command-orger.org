@@ -7,6 +7,7 @@
 #+source: src/orgface/commands/orger.py
 #+source: src/orgface/sources/github/
 #+source: src/orgface/sources/inspirehep/
+#+source: src/orgface/sources/indico/
 
 Makes org content from a [[file:sources.org][source]]. Nothing here uses the network: the data is
 what [[file:command-slurp.org][=org slurp=]] kept, or anything else already on this computer.
@@ -17,6 +18,7 @@ org orger github                    # writes github.org in this directory
 org orger github --to ~/org/gh.org
 org orger github --stdout           # print instead, to look first
 org orger inspirehep --to ~/org/inspire.org
+org orger indico --to ~/org/indico.org
 #+end_src
 
 * github
@@ -86,6 +88,33 @@ class inspirehep:
 [orger.inspirehep]
 output      = "~/org/inspirehep.org"   # default: inspirehep.org in the current directory
 pandoc      = true                     # accepted for uniformity; nothing here is converted
+timestamps  = "inactive"
+# hpi_config = "~/.config/my"
+#+end_src
+
+* indico
+
+Needs the =indico= extra, which is orger and HPI, and the =my.indico= and
+=orger.modules.indico= of the forks. One file holds every site that was
+slurped: a heading for each, the categories below it as a tree, the events
+in each category newest first, and in each event its talks with speakers and
+files. Events and talks you take part in are tagged =mine=. Downloaded files
+are linked with =file:=.
+
+Every entry has an =ID= and a =CUSTOM_ID= made from the site's own numbers
+(=indico_fnal_e8406=, a talk =indico_fnal_e8406_c107311=), so they stay the
+same however the slurped views change. See [[file:indico.org][Indico]] for the scheme.
+
+#+begin_src python
+# ~/.config/my/my/config/__init__.py
+class indico:
+    export_path = '~/.local/share/orgface/slurp/indico/journal'
+#+end_src
+
+#+begin_src conf-toml
+[orger.indico]
+output      = "~/org/indico.org"   # default: indico.org in the current directory
+pandoc      = true                 # converts the HTML of descriptions; slow for a lot
 timestamps  = "inactive"
 # hpi_config = "~/.config/my"
 #+end_src

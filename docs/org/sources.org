@@ -29,8 +29,9 @@ The files a slurp keeps are the durable record. Everything after them can
 be regenerated, so the cache of whichever library reads them is
 disposable, and a parser fixed later can be run over old files.
 
-Bundled so far: =github= (its API and its account export) and =inspirehep=
-(one author's profile, papers, seminars and students). Adding the next one
+Bundled so far: =github= (its API and its account export), =inspirehep=
+(one author's profile, papers, seminars and students) and =indico= (parts of
+any number of Indico sites; see [[file:indico.org][Indico]]). Adding the next one
 is described in the =add-source= skill, =skills/add-source/SKILL.md=, which
 covers the HPI and orger sides as well.
 
@@ -43,6 +44,7 @@ of the same name in =pyproject.toml=:
 #+begin_src sh
 uv tool install -e '.[github]'       # ghexport, orger, HPI
 uv tool install -e '.[inspirehep]'   # orger, HPI; slurping it needs nothing
+uv tool install -e '.[indico]'       # likewise
 #+end_src
 
 The =slurp= half of a source may need nothing at all, as =slurp inspirehep= does,

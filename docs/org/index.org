@@ -54,6 +54,7 @@ plain inventory.
 ** Sources
 
 - [[file:sources.org][Sources]] :: what they are, their settings and secrets, and adding your own.
+- [[file:indico.org][Indico]] :: keeping parts of several Indico sites; views, credentials and scopes, the journal.
 - [[file:command-slurp.org][org slurp]] :: fetch from outside into durable local files.
 - [[file:command-orger.org][org orger]] :: make org content from data on this computer.
 
