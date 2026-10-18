@@ -102,5 +102,8 @@ def render_mirror(
     instance = mirror(cmdline_args=Namespace(pandoc=pandoc, timestamps=timestamps))
     instance.main_common()
     target = to or Path(default_output)
-    instance._run(to=target, stdout=stdout)
+    try:
+        instance._run(to=target, stdout=stdout)
+    except OSError as exc:
+        raise OrgerError(f"{target}: {exc.strerror or exc}") from exc
     return None if stdout else target

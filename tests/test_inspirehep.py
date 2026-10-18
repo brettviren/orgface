@@ -322,6 +322,12 @@ class TestOrgerInspirehep:
         assert "Publications (3)" in text and "Seminars (1)" in text and "Students (1)" in text
         assert "[2022-01-01" in text  # a paper dated only by year
 
+    def test_an_output_that_cannot_be_written_is_an_error_not_a_traceback(self, tmp_path, account):
+        result = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--to", "no/such/dir/out.org")
+        assert result.returncode == 1
+        assert "no/such/dir/out.org" in result.stderr
+        assert "Traceback" not in result.stderr
+
     def test_can_print_instead(self, tmp_path, account):
         result = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout")
         assert result.returncode == 0, result.stderr
