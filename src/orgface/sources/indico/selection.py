@@ -45,10 +45,10 @@ _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 
 _INSTANCE_KEYS = (
     "url", "email", "username", "names", "user_agent", "pause",
-    "token", "token_passname", "api_key", "api_key_passname", "secret_key", "secret_key_passname",
+    "token", "token_passname", "dashboard_token", "dashboard_token_passname", "api_key", "api_key_passname", "secret_key", "secret_key_passname",
 )
 _VIEW_KEYS = (
-    "instance", "category", "event", "mine", "title", "detail", "materials", "types",
+    "instance", "category", "event", "favorites", "managing", "mine", "title", "detail", "materials", "types",
     "max_size", "since", "first", "until", "lookback", "window",
 )
 
@@ -69,6 +69,10 @@ class Instance:
     pause: int | None = None
     token: str | None = None
     token_passname: str | None = None
+    #: A token with the scope ``read:everything``, for looking up the user's favorite and
+    #: managed categories only, so that the token for the rest can stay narrow.
+    dashboard_token: str | None = None
+    dashboard_token_passname: str | None = None
     api_key: str | None = None
     api_key_passname: str | None = None
     secret_key: str | None = None
@@ -86,6 +90,10 @@ class View:
     categories: tuple[int, ...] = ()
     #: Single events, wherever they are.
     events: tuple[int, ...] = ()
+    #: Also the categories the user has favorited on the site (looked up each time).
+    favorites: bool = False
+    #: Also the categories the user has management rights in on the site.
+    managing: bool = False
     #: Keep only events the user chairs, speaks at or authors.
     mine: bool = False
     #: Keep only events with a title that matches (a regular expression, anywhere in it).
@@ -104,6 +112,11 @@ class View:
     lookback: int = 14
     #: Days of events asked for at a time.
     window: int = 366
+
+    @property
+    def scoped(self) -> bool:
+        """Whether the view says where to look; if not, it means the whole site."""
+        return bool(self.categories or self.events or self.favorites or self.managing)
 
     @property
     def needs_agenda(self) -> bool:
@@ -236,6 +249,8 @@ def _view(name: str, raw: Mapping[str, Any], where: str, instances: Mapping[str,
         instances=chosen,
         categories=_numbers(raw["category"], f"{where} category") if "category" in raw else (),
         events=_numbers(raw["event"], f"{where} event") if "event" in raw else (),
+        favorites=_scalar(raw.get("favorites", False), bool, f"{where} favorites"),
+        managing=_scalar(raw.get("managing", False), bool, f"{where} managing"),
         mine=_scalar(raw.get("mine", False), bool, f"{where} mine"),
         title=title,
         detail=detail,

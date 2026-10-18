@@ -412,7 +412,9 @@ class TestRunning:
         ]
         with fake.FakeIndico(events, tree={1: 0}) as server:
             chosen = {"1": {"id": "1"}, "2": {"id": "2"}}
-            found = core.mine_among(client(server), view(mine=True), core.Identity.of(instance(server)), chosen, None, None)
+            found = core.mine_among(
+                client(server), view(mine=True), core.Identity.of(instance(server)), chosen, (0,), None, None
+            )
             assert found == ["2"]
 
     def test_an_event_the_site_refuses_does_not_fail_the_run_and_is_written_down(self, server, tmp_path):
@@ -434,6 +436,133 @@ class TestRunning:
             dump = journal(found.path)
             assert [e["record"]["id"] for e in dump["events"]] == ["1", "2", "3"]
             assert dump["user"]["full_name"] == "Brett Viren"
+
+
+class TestDashboard:
+    """The categories of the user's dashboard: favorites, and those managed."""
+
+    @staticmethod
+    def world(**options):
+        return with_downloads(site(token="t", favorites={5: "Fav & Co"}, managed={3: "Managed", 2: "Managed two"}, **options))
+
+    def run(self, server, tmp_path, token="t", dashboard_token=None, **options):
+        c = client(server, token=token, dashboard_token=dashboard_token)
+        found = core.run_view(
+            Instance("fnal", server.url, token=token, emails=("bv@bnl.gov",), names=("Viren, Brett",)),
+            view(**{"until": "2026-12-31", **options}), settings(tmp_path), client=c, now=NOW,
+        )
+        return found, journal(found.path)
+
+    @staticmethod
+    def listed(server):
+        return sorted({int(urlsplit(r).path.split("/")[3].split(".")[0]) for r in server.requests if "/export/categ/" in r})
+
+    def test_the_favorites_come_from_a_list_and_the_managed_from_the_page(self):
+        with self.world() as server:
+            c = client(server, token="t").dashboard()
+            assert c.favorite_categories() == {5: "Fav & Co"}
+            assert c.managed_categories() == {3: "Managed", 2: "Managed two"}  # not "Suggested", not the favorites
+
+    def test_a_managed_category_that_is_also_a_favorite_is_still_managed_and_a_favorite(self):
+        with self.world() as server:
+            server.favorites[3] = "Managed"
+            c = client(server, token="t").dashboard()
+            assert 3 in c.favorite_categories() and 3 in c.managed_categories()
+
+    def test_the_page_without_the_box_is_not_an_empty_box(self):
+        from orgface.sources.indico.client import parse_dashboard_categories
+
+        assert parse_dashboard_categories("<html>please log in</html>") is None
+        assert parse_dashboard_categories('<div id="yourCategories"><ul><li class="no-event">none</li></ul></div>') == {}
+
+    def test_without_the_scope_the_site_says_so(self):
+        with (
+            self.world(everything_token="e") as server,
+            pytest.raises(IndicoError, match="insufficient_scope|higher privileges"),
+        ):
+            client(server, token="t").dashboard().favorite_categories()
+
+    def test_a_separate_token_is_used_for_these_pages_only(self):
+        with self.world(everything_token="e") as server:
+            c = client(server, token="t", dashboard_token="e")
+            assert c.dashboard().favorite_categories() == {5: "Fav & Co"}
+            assert server.headers[-1]["Authorization"] == "Bearer e"
+            c.who()
+            assert server.headers[-1]["Authorization"] == "Bearer t"
+
+    def test_an_api_key_is_not_accepted_for_them(self):
+        with site(api_key="K") as server, pytest.raises(IndicoError, match="need a token"):
+            client(server, api_key="K").dashboard()
+
+    def test_favorites_are_what_a_view_looks_in(self, tmp_path):
+        with self.world() as server:
+            found, dump = self.run(server, tmp_path, favorites=True)
+            assert self.listed(server) == [5]  # not the whole site
+            assert [e["record"]["id"] for e in dump["events"]] == ["4"]
+            assert dump["selection"]["favorites"] and dump["selection"]["looked_in"] == [5]
+            assert found.events == 1
+
+    def test_managed_categories_inside_one_another_are_looked_in_once(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path, managing=True)
+            assert self.listed(server) == [2, 3]  # both under category 1, neither inside the other
+            server.requests.clear()
+            server.managed[1] = "Outer"
+            self.run(server, tmp_path, managing=True)
+            assert self.listed(server) == [1]  # 2 and 3 are inside it
+
+    def test_they_add_to_the_categories_a_view_names(self, tmp_path):
+        with self.world() as server:
+            self.run(server, tmp_path, favorites=True, category=[2])
+            assert self.listed(server) == [2, 5]
+
+    def test_no_favorites_means_nowhere_not_everywhere(self, tmp_path, caplog):
+        with with_downloads(site(token="t")) as server:
+            found, dump = self.run(server, tmp_path, favorites=True)
+            assert self.listed(server) == [] and dump["events"] == [] and found.events == 0
+            assert "no favorite or managed categories" in caplog.text
+
+    def test_mine_looks_through_those_categories_only(self, tmp_path):
+        with self.world() as server:
+            _, dump = self.run(server, tmp_path, managing=True, mine=True, since="2025-01-01")
+            assert self.listed(server) == [2, 3]
+            assert [e["record"]["id"] for e in dump["events"]] == ["2", "3"]  # a talk of mine, and a protected one I chair
+
+    def test_check_says_how_many(self):
+        with self.world() as server:
+            text = core.check(
+                Instance("fnal", server.url, token="t"), {}, client=client(server, token="t")
+            )
+            assert "signed in as Brett Viren" in text and "1 favorite categories, 2 managed" in text
+        with self.world(everything_token="e") as server:
+            text = core.check(Instance("fnal", server.url, token="t"), {}, client=client(server, token="t"))
+            assert "cannot be had" in text and "higher privileges" in text
+
+    def test_the_views_and_instances_may_say_so(self):
+        v = view(favorites=True, managing=True)
+        assert v.favorites and v.managing and v.scoped and v.needs_agenda is False
+        assert not view().scoped
+        found = parse_instances({"a": {"url": "https://x", "dashboard_token_passname": "p"}})
+        assert found["a"].dashboard_token_passname == "p"
+        with pytest.raises(ConfigError, match="true or false"):
+            view(favorites="yes")
+
+    def test_describe_says_so(self, tmp_path):
+        text = core.describe(Instance("fnal", "https://x"), view(favorites=True, managing=True), settings(tmp_path))
+        assert "my favorite categories; the categories I manage" in text and "whole site" not in text
+
+    def test_the_command_line_makes_a_view_of_them(self, tmp_path):
+        with self.world() as server:
+            config = tmp_path / "c.toml"
+            config.write_text(
+                f'[slurp.indico]\ndirectory = "{tmp_path / "data"}"\npause = 0\n'
+                f'[slurp.indico.instance.fnal]\nurl = "{server.url}"\ntoken = "t"\n'
+            )
+            result = CliRunner().invoke(main, ["-c", str(config), "slurp", "indico", "--favorites", "--plan"])
+            assert result.exit_code == 0 and "my favorite categories" in result.stdout
+            result = CliRunner().invoke(main, ["-c", str(config), "slurp", "indico", "--favorites", "--since", "2026-01-01"])
+            assert result.exit_code == 0, result.output
+            assert self.listed(server) == [5]
 
 
 class TestFiles:

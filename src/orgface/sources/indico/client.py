@@ -49,9 +49,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import re
 import time
 from collections.abc import Callable, Iterable, Iterator
 from datetime import date, timedelta
+from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import quote_plus, urlsplit
 
@@ -59,7 +61,7 @@ from ...httpclient import JsonClient, RequestError
 
 log = logging.getLogger(__name__)
 
-__all__ = ["DETAILS", "Client", "IndicoError", "windows"]
+__all__ = ["DETAILS", "Client", "IndicoError", "parse_dashboard_categories", "windows"]
 
 #: The levels of ``detail`` this client uses, least first.
 DETAILS = ("events", "subcontributions", "sessions")
@@ -89,6 +91,7 @@ class Client(JsonClient):
         base: str,
         *,
         token: str | None = None,
+        dashboard_token: str | None = None,
         api_key: str | None = None,
         secret_key: str | None = None,
         clock: Callable[[], float] = time.time,
@@ -96,6 +99,9 @@ class Client(JsonClient):
     ) -> None:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         super().__init__(base, headers=headers, **options)
+        self.token = token
+        self.dashboard_token = dashboard_token
+        self._options = options
         self.api_key = api_key
         self.secret_key = secret_key
         self._clock = clock
@@ -149,6 +155,53 @@ class Client(JsonClient):
         return super().download(url, target)
 
     # -- the things the site offers
+
+    def dashboard(self) -> Client:
+        """A client for the pages of the user's dashboard, which the export API does not have.
+
+        They are web pages, which a token may be used for only with the scope
+        ``read:everything``.  That is a broad scope, so a ``dashboard_token`` can
+        be kept for these alone; without one the usual token is tried.
+        """
+        token = self.dashboard_token or self.token
+        if not token:
+            raise IndicoError(
+                "the favorite and managed categories need a token (with the scope read:everything); "
+                "an API key is not accepted for them"
+            )
+        return Client(self.base, token=token, clock=self._clock, **self._options)
+
+    def favorite_categories(self) -> dict[int, str]:
+        """The categories the user has favorited, by number, with their titles."""
+        answer = self.get("user/api/favorites/categories")
+        if not isinstance(answer, dict):
+            raise IndicoError(f"{self.base}: the favorite categories are not what was expected")
+        return {int(number): str(info.get("title", number)) for number, info in answer.items()}
+
+    def managed_categories(self) -> dict[int, str]:
+        """The categories the user has management rights in, by number, with their titles.
+
+        Only the dashboard says so: a list of "Your categories" of the favorited
+        and the managed, the managed marked with a medal where the favorited
+        have a star.  So it is read from the page.
+        """
+        page = self.fetch_text(self.url("user/dashboard/"))
+        found = parse_dashboard_categories(page)
+        if found is None:
+            raise IndicoError(
+                f"{self.base}/user/dashboard/: no \"Your categories\" in the page; the token may not be "
+                "accepted for web pages (it needs read:everything), or Indico's dashboard has changed"
+            )
+        return {number: title for number, (title, managed) in found.items() if managed}
+
+    def category_path(self, number: int) -> list[int] | None:
+        """The numbers of the categories from the root down to this one, if the site says."""
+        try:
+            answer = self.get(f"category/{number}/info")
+        except IndicoError:
+            return None
+        path = answer.get("category", {}).get("path") if isinstance(answer, dict) else None
+        return [int(step["id"]) for step in path] if path else None
 
     def who(self) -> dict | None:
         """Who the credentials are for, or None when there are none that work."""
@@ -233,6 +286,71 @@ class Client(JsonClient):
                 yield from results
                 offset += page
             log.info("category %s, %s to %s: %d events", category, first, last, count)
+
+
+class _Dashboard(HTMLParser):
+    """Finds the categories in the "Your categories" box of Indico's dashboard page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: dict[int, tuple[str, bool]] | None = None
+        self._depth = 0  # of divs, inside the box
+        self._box = False
+        self._item: dict[str, Any] | None = None
+        self._lis = 0  # of list items inside the item: the path of a category is a list
+        self._link: dict[str, Any] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = dict(attrs)
+        classes = (a.get("class") or "").split()
+        if not self._box:
+            if tag == "div" and a.get("id") == "yourCategories":
+                self._box, self._depth, self.found = True, 1, {}
+            return
+        if tag == "div":
+            self._depth += 1
+        elif tag == "li" and "category-box" in classes:
+            self._item, self._lis = {"id": None, "title": "", "managed": False}, 0
+        elif tag == "li" and self._item is not None:
+            self._lis += 1
+        elif self._item is not None:
+            if "icon-medal" in classes:
+                self._item["managed"] = True
+            elif tag == "a" and self._item["id"] is None:
+                found = re.search(r"/category/(\d+)", a.get("href") or "")
+                if found:
+                    self._item["id"] = int(found.group(1))
+                    self._link = self._item
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self._box:
+            return
+        if tag == "a":
+            self._link = None
+        elif tag == "li" and self._item is not None and self._lis:
+            self._lis -= 1
+        elif tag == "li" and self._item is not None:
+            if self._item["id"] is not None and self.found is not None:
+                self.found[self._item["id"]] = (self._item["title"].strip(), self._item["managed"])
+            self._item = None
+        elif tag == "div":
+            self._depth -= 1
+            if self._depth == 0:
+                self._box = False
+
+    def handle_data(self, data: str) -> None:
+        if self._link is not None:
+            self._link["title"] += data
+
+
+def parse_dashboard_categories(page: str) -> dict[int, tuple[str, bool]] | None:
+    """The categories of "Your categories" in the dashboard page, by number: (title, managed).
+
+    None if the page has no such box, which is not the same as an empty box.
+    """
+    parser = _Dashboard()
+    parser.feed(page)
+    return parser.found
 
 
 def windows(since: date | None, until: date | None, days: int) -> Iterator[tuple[date, date]]:

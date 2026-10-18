@@ -128,6 +128,9 @@ class FakeIndico:
         api_key: str | None = None,
         refused_agents: tuple[str, ...] = (),
         padding: int = 0,
+        favorites: dict[int, str] | None = None,
+        managed: dict[int, str] | None = None,
+        everything_token: str | None = None,
     ) -> None:
         self.events = {e.number: e for e in events}
         self.tree = tree or {1: 0}
@@ -136,6 +139,9 @@ class FakeIndico:
         self.api_key = api_key
         self.refused_agents = refused_agents
         self.padding = padding
+        self.favorites = favorites or {}
+        self.managed = managed or {}
+        self.everything_token = everything_token  # the token that web pages accept; none: the usual one
         self.failures: dict[str, list] = {}
         self.redirect_to: str | None = None
         #: Events whose number in a request for events makes a gateway answer 403 in HTML.
@@ -209,6 +215,8 @@ class FakeIndico:
                 path = parts.path
                 if path == "/api/user/":
                     self._send(200, {"id": 7, "full_name": "Brett Viren", "email": "bv@bnl.gov"} if signed_in else None)
+                elif path in ("/user/api/favorites/categories", "/user/dashboard/") or path.endswith("/info"):
+                    self._web(path)
                 elif path.startswith("/export/categ/"):
                     self._category(int(path.split("/")[3].removesuffix(".json")), query, signed_in)
                 elif path.startswith("/export/event/"):
@@ -225,6 +233,47 @@ class FakeIndico:
                         self._send_bytes(fake.files[path])
                 else:
                     self._send(404, {"message": "no such thing"})
+
+            def _web(self, path: str) -> None:
+                """The pages of the web interface, which a token may use only with the scope for everything."""
+                wanted = fake.everything_token or fake.token
+                if not wanted or self.headers.get("Authorization") != f"Bearer {wanted}":
+                    self._send(
+                        403 if self.headers.get("Authorization") else 401,
+                        {"error": "insufficient_scope", "error_description": "The request requires higher privileges"},
+                    )
+                    return
+                if path == "/user/api/favorites/categories":
+                    self._send(200, {str(n): {"id": n, "title": t, "url": f"{fake.url}/category/{n}/"} for n, t in fake.favorites.items()})
+                elif path == "/user/dashboard/":
+                    boxes = {n: (t, False) for n, t in fake.favorites.items()}
+                    boxes.update({n: (t, True) for n, t in fake.managed.items()})
+                    items = "".join(
+                        f'<li class="category-box flexrow f-a-center"><div class="category-box-info">'
+                        f'<a href="{fake.url}/category/{n}/">{t.replace("&", "&amp;")}</a>'
+                        f'<span class="category-path"><ul><li>Home</li></ul></span></div>'
+                        f'<span title="x" class="category-action right icon-{"medal" if managed else "star"} active"></span></li>'
+                        for n, (t, managed) in sorted(boxes.items())
+                    ) or '<li class="no-event"><span>You have no categories.</span></li>'
+                    page = (
+                        '<html><body><div class="dashboard-col"><div id="suggestedCategories"><ul><li class="category-box">'
+                        f'<a href="{fake.url}/category/99/">Suggested</a></li></ul></div>'
+                        f'<div id="yourCategories" class="dashboard-box"><h2>Your categories</h2><ul>{items}</ul></div>'
+                        '<div class="dashboard-box"><h2>Happening</h2></div></div></body></html>'
+                    )
+                    data = page.encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                else:  # /category/N/info
+                    number = int(path.split("/")[2])
+                    chain = [number]
+                    while fake.tree.get(chain[0], 0) != 0:
+                        chain.insert(0, fake.tree[chain[0]])
+                    steps = [{"id": 0, "title": "Home"}, *({"id": n, "title": f"Category {n}"} for n in chain)]
+                    self._send(200, {"category": {"id": number, "path": steps}, "success": True})
 
             def _visible(self, event: FakeEvent, signed_in: bool) -> bool:
                 return signed_in or not event.protected

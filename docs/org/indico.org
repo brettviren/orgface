@@ -64,8 +64,8 @@ username = "bviren"
 #+end_src
 
 The keys: =url=, =email=, =username=, =names=, =user_agent=, =pause= (this
-site's own, in milliseconds), and the credentials =token=, =api_key=,
-=secret_key=, each with a =..._passname= sibling. A key that is not one of
+site's own, in milliseconds), and the credentials =token=, =dashboard_token=,
+=api_key=, =secret_key=, each with a =..._passname= sibling. A key that is not one of
 these is an error.
 
 ** Who you are
@@ -118,10 +118,14 @@ Indico 3.3 has six (read in its source, =indico/core/oauth/scopes.py=):
 - =read:user= -- "user information (read only)"; lets =--check= say who the
   token is for. Optional, but it is the quickest way to find that a token is
   wrong.
+- =read:everything= -- "everything (only GET)": every page of the site, as you.
+  Needed /only/ for =favorites= and =managing= (below), because those lists
+  exist only in the web interface, and Indico lets a token into a web page only
+  with this scope. It is broad, so it can go in a second token, the
+  =dashboard_token=, used for those lookups alone.
 - Not =write:legacy_api= (can change events), not =registrants= (shows the
   personal details of the people registered for events), and not
-  =read:everything= or =full:everything= (all of your access, read-only or
-  not). Nothing here uses them.
+  =full:everything= (all methods). Nothing here uses them.
 
 A token can be given an expiry, which is a good idea; when it passes,
 requests start to fail with 401 or 403 and =--check= will say so.
@@ -182,6 +186,8 @@ A view is a table =[slurp.indico.view.NAME]=. Every key is optional.
 | =instance=  | a site, or a list of them; default every site                                                |
 | =category=  | a category number, or a list; each /with everything below it/                                |
 | =event=     | an event number, or a list; wherever they are, and whatever the days                         |
+| =favorites= | =true= adds the categories you have favorited on the site                                    |
+| =managing=  | =true= adds the categories you have management rights in on the site                         |
 | =mine=      | =true= keeps only events you take part in                                                    |
 | =title=     | a regular expression; keeps only events whose title matches it, ignoring case                |
 | =detail=    | =events= (default) or =agenda= -- also the sessions, talks, speakers and files                |
@@ -194,7 +200,8 @@ A view is a table =[slurp.indico.view.NAME]=. Every key is optional.
 | =lookback=  | days before the last run that =incremental= starts from; default 14                          |
 | =window=    | days of events asked for at a time; default 366                                              |
 
-With neither =category= nor =event=, the whole site is meant. =mine=,
+With none of =category=, =event=, =favorites= and =managing=, the whole site is
+meant. =mine=,
 =materials= other than =none=, and =detail = "agenda"= all need each event's
 agenda, so they fetch it. A =title= is applied before that, so only the
 events that match have their agendas fetched, which is what makes it cheap
@@ -234,11 +241,44 @@ since     = "incremental"
 first     = "2012-01-01"
 #+end_src
 
+** Your categories
+
+The dashboard of an Indico site has a box, "Your categories": those you have
+favorited (a star) and those you have management rights in (a medal).
+=favorites= and =managing= make the view look in exactly those, without going
+through the whole site to find what is yours.
+
+#+begin_src conf-toml
+[slurp.indico.view.my-categories]
+favorites = true
+managing  = true
+detail    = "agenda"
+since     = "incremental"
+first     = "2024-01-01"
+#+end_src
+
+or =org slurp indico --favorites --managing --detail agenda=. They are looked up
+on the site at each run, so changing the stars on the site changes the view;
+they are per site, so the same view means different categories at =fnal= and
+at =bnl=. They add to any =category= the view names, a category inside another
+is listed only once, and a view that asks for them and finds none looks
+nowhere rather than everywhere. =mine= with them looks through just those
+categories.
+
+Favorites come from a JSON list the site offers
+(=/user/api/favorites/categories=). The managed categories are in no list; they
+are read from the dashboard page itself, by the medal. That is a web page, not
+a documented interface, written for Indico 3.3: if a site's page changes
+the lookup says it found no "Your categories", not that you manage nothing.
+Both need the =read:everything= scope: set =dashboard_token_passname= on the
+site to a token with it, or give the usual token that scope. =org slurp indico
+--check= says how many of each it can see, or why it cannot.
+
 ** Running them
 
 =org slurp indico= runs every view on every site it applies to. Name some
 views to run just those, and =-i NAME= to limit the sites. =--category=,
-=--event=, =--mine= and =--title= make a view on the spot, called =adhoc=,
+=--event=, =--favorites=, =--managing=, =--mine= and =--title= make a view on the spot, called =adhoc=,
 which is then the only one run; with it go =--detail=, =--materials=,
 =--since= and =--until=.
 

@@ -160,10 +160,18 @@ def select(
     ]
 
 
-def client_for(instance: Instance, settings: dict[str, Any], *, user_agent: str | None = None) -> Client:
-    """A client of one site, with the credentials found wherever they were configured."""
+def client_for(
+    instance: Instance, settings: dict[str, Any], *, user_agent: str | None = None, dashboard: bool = False
+) -> Client:
+    """A client of one site, with the credentials found wherever they were configured.
+
+    The token for the dashboard is looked for only if ``dashboard`` says it will be used.
+    """
     try:
         token = passstore.secret(instance.token, instance.token_passname)
+        dashboard_token = (
+            passstore.secret(instance.dashboard_token, instance.dashboard_token_passname) if dashboard else None
+        )
         api_key = passstore.secret(instance.api_key, instance.api_key_passname)
         secret_key = passstore.secret(instance.secret_key, instance.secret_key_passname)
     except passstore.PassError as exc:
@@ -174,7 +182,7 @@ def client_for(instance: Instance, settings: dict[str, Any], *, user_agent: str 
         options["user_agent"] = agent
     pause = instance.pause if instance.pause is not None else settings["pause"]
     return Client(
-        instance.url, token=token, api_key=api_key, secret_key=secret_key,
+        instance.url, token=token, dashboard_token=dashboard_token, api_key=api_key, secret_key=secret_key,
         pause=max(0, pause or 0) / 1000, **options,
     )
 
@@ -331,11 +339,63 @@ def span(view: View, today: date, last: datetime | None) -> tuple[date | None, d
         raise IndicoSourceError(f"view {view.name}: {exc}") from exc
 
 
+def resolve_categories(client: Client, view: View, progress: Callable[[str], None] = lambda message: None) -> tuple[int, ...]:
+    """The categories a run of the view looks in, on this site.
+
+    The view's own, and the user's favorites and managed categories if it asks
+    for them.  Those are looked up on the site each time, since they change.
+    A view that says where to look in no way at all means the whole site, which
+    is the root category; one that asks for favorites and has none looks nowhere.
+
+    A category inside another is left out, since listing the outer lists it too.
+    """
+    found: dict[int, str] = {number: "" for number in view.categories}
+    if view.favorites or view.managing:
+        try:
+            dashboard = client.dashboard()
+            if view.favorites:
+                favorites = dashboard.favorite_categories()
+                progress(f"{len(favorites)} favorite categories: {_names(favorites)}")
+                found.update(favorites)
+            if view.managing:
+                managed = dashboard.managed_categories()
+                progress(f"{len(managed)} managed categories: {_names(managed)}")
+                found.update(managed)
+            client.requests += dashboard.requests
+        except IndicoError as exc:
+            raise IndicoSourceError(str(exc)) from exc
+        if not found and not view.events:
+            log.warning("view %s: there are no favorite or managed categories to look in", view.name)
+    elif not view.scoped:
+        return (0,)
+    return _outermost(client, list(found))
+
+
+def _names(categories: dict[int, str]) -> str:
+    shown = [f"{title} ({number})" for number, title in list(categories.items())[:6]]
+    return ", ".join(shown) + (", …" if len(categories) > 6 else "")
+
+
+def _outermost(client: Client, numbers: list[int]) -> tuple[int, ...]:
+    """The categories that are not inside another of them, if the site can say where each is."""
+    if len(numbers) < 2:
+        return tuple(numbers)
+    paths = {number: client.category_path(number) for number in numbers}
+    kept = [
+        number for number in numbers
+        if not any(other != number and other in (paths[number] or ()) for other in numbers)
+    ]
+    for number in set(numbers) - set(kept):
+        log.debug("category %d is inside another of the categories", number)
+    return tuple(kept)
+
+
 def mine_among(
     client: Client,
     view: View,
     identity: Identity,
     chosen: dict[str, dict],
+    categories: tuple[int, ...],
     since: date | None,
     until: date | None,
     progress: Callable[[str], None] = lambda message: None,
@@ -362,7 +422,6 @@ def mine_among(
             if is_mine(event, identity):
                 mine.append(number)
 
-    categories = view.categories or (() if view.events else (0,))
     for category in categories:
         progress(f"looking through category {category} for my events")
         for event in client.events(category, since, until, "subcontributions", window=view.window):
@@ -379,6 +438,7 @@ def collect(
     client: Client,
     view: View,
     identity: Identity,
+    categories: tuple[int, ...],
     since: date | None,
     until: date | None,
     progress: Callable[[str], None] = lambda message: None,
@@ -393,7 +453,7 @@ def collect(
     """
     listed: dict[str, dict] = {}
     paths: dict[str, list[dict]] = {}
-    for category in view.categories or (() if view.events else (0,)):
+    for category in categories:
         progress(f"category {category} from {since or 'the beginning'} to {until or 'the end'}")
         for event in client.events(category, since, until, "events", window=view.window, paths=paths):
             listed[str(event["id"])] = event
@@ -413,7 +473,7 @@ def collect(
     wanted = list(chosen)
     if view.needs_agenda:
         if view.mine:
-            wanted = mine_among(client, view, identity, chosen, since, until, progress)
+            wanted = mine_among(client, view, identity, chosen, categories, since, until, progress)
         # one at a time and trimmed at once: a site has more agendas than there is memory for
         progress(f"agendas of {len(wanted)} events")
         for count, event in enumerate(client.events_by_number(wanted, AGENDA), 1):
@@ -562,7 +622,9 @@ def run_view(
     """Run a view on a site and write what it found as a journal file."""
     now = now or datetime.now(UTC)
     journal = journal_directory(settings)
-    client = client or client_for(instance, settings, user_agent=user_agent)
+    client = client or client_for(
+        instance, settings, user_agent=user_agent, dashboard=view.favorites or view.managing
+    )
     identity = Identity.of(instance)
     since, until = span(view, now.date(), last_slurp(journal, instance.name, view.name))
     try:
@@ -572,7 +634,8 @@ def run_view(
                 user = client.who()
             except IndicoError as exc:
                 log.warning("%s: who am I? %s", instance.name, exc)
-        events, paths = collect(client, view, identity, since, until, progress)
+        categories = resolve_categories(client, view, progress)
+        events, paths = collect(client, view, identity, categories, since, until, progress)
         files: list[dict] = []
         if view.materials != "none":
             files = fetch_files(
@@ -590,6 +653,7 @@ def run_view(
         "view": view.name,
         "selection": {
             "categories": list(view.categories), "events": list(view.events), "mine": view.mine,
+            "favorites": view.favorites, "managing": view.managing, "looked_in": list(categories),
             "title": view.title, "detail": view.detail, "materials": view.materials,
             "since": since.isoformat() if since else None, "until": until.isoformat() if until else None,
         },
@@ -620,6 +684,10 @@ def describe(
     since, until = span(view, today, last)
     places = [f"category {c}" for c in view.categories]
     places += [f"event {e}" for e in view.events]
+    if view.favorites:
+        places.append("my favorite categories")
+    if view.managing:
+        places.append("the categories I manage")
     what = "; ".join(places) or "the whole site"
     lines = [
         f"{instance.name}/{view.name}: {what}",
@@ -641,9 +709,11 @@ def describe(
     return "\n".join(lines)
 
 
-def check(instance: Instance, settings: dict[str, Any], *, client: Client | None = None, user_agent: str | None = None) -> str:
-    """Whether the site answers, and who it thinks the user is, in a line."""
-    client = client or client_for(instance, settings, user_agent=user_agent)
+def check(
+    instance: Instance, settings: dict[str, Any], *, client: Client | None = None, user_agent: str | None = None
+) -> str:
+    """Whether the site answers, and who it thinks the user is, and whether favorites and managed categories can be had."""
+    client = client or client_for(instance, settings, user_agent=user_agent, dashboard=True)
     try:
         user = client.who() if client.authenticated else None
         client.get("export/categ/0.json", detail="events", limit=1)
@@ -654,7 +724,16 @@ def check(instance: Instance, settings: dict[str, Any], *, client: Client | None
     if not user:
         return f"{instance.name}: {instance.url} answers, but the credentials identify no one"
     name = user.get("full_name") or user.get("name") or user.get("first_name") or "?"
-    return f"{instance.name}: {instance.url} answers; signed in as {name} ({user.get('email') or user.get('id')})"
+    line = f"{instance.name}: {instance.url} answers; signed in as {name} ({user.get('email') or user.get('id')})"
+    try:
+        dashboard = client.dashboard()
+        line += (
+            f"\n    {len(dashboard.favorite_categories())} favorite categories, "
+            f"{len(dashboard.managed_categories())} managed"
+        )
+    except IndicoError as exc:
+        line += f"\n    favorite and managed categories cannot be had: {exc}"
+    return line
 
 
 def summarize(results: Iterable[Result]) -> str:

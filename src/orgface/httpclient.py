@@ -132,6 +132,15 @@ class JsonClient:
 
         return self._get(url, decode, "application/json", retries)
 
+    def fetch_text(self, url: str, retries: int | None = None) -> str:
+        """GET ``url`` and return the page, for a service that has no JSON for what is wanted."""
+
+        def read(response: Any) -> str:
+            charset = response.headers.get_content_charset() or "utf-8"
+            return response.read().decode(charset, "replace")
+
+        return self._get(url, read, "text/html", retries)
+
     def get(self, path: str, **params: Any) -> Any:
         """The JSON at ``path`` below the base."""
         return self.fetch(self.url(path, **params))
@@ -212,7 +221,12 @@ def _said(exc: HTTPError) -> tuple[str, bool]:
         body = json.loads(raw)
     except ValueError:
         body = None
-    message = body.get("message") if isinstance(body, dict) else None
+    # a service's own words: Indico's API says `message`, its OAuth says `error_description`
+    message = (
+        next((body[k] for k in ("message", "error_description", "error") if body.get(k)), None)
+        if isinstance(body, dict)
+        else None
+    )
     if message:
         return f" ({message})", True
     sender = (exc.headers.get("Server") if exc.headers else None) or ""

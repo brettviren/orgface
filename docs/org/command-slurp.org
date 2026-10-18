@@ -19,6 +19,7 @@ org slurp github archive export.tar.gz    # an account export's metadata
 org slurp inspirehep --author Brett.Viren.1   # one author's InspireHEP data
 org slurp indico                          # the views of the config, on every Indico site
 org slurp indico --category 10 --since -30d   # a view made on the spot
+org slurp indico --favorites --managing   # the categories of my dashboard
 #+end_src
 
 What is kept is the exporter's own output, not a digest of it. A fix to

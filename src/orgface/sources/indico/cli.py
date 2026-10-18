@@ -24,10 +24,10 @@ log = logging.getLogger(__name__)
 def _adhoc(**options) -> View | None:
     """The view the command line asks for, if it asks for one."""
     given = {k: v for k, v in options.items() if v not in (None, (), False)}
-    if not {"category", "event", "mine", "title"} & given.keys():
+    if not {"category", "event", "favorites", "managing", "mine", "title"} & given.keys():
         if given:
             raise click.UsageError(
-                f"--{next(iter(given))} needs --category, --event, --mine or --title to say what to slurp"
+                f"--{next(iter(given))} needs --category, --event, --favorites, --managing, --mine or --title to say what to slurp"
             )
         return None
     table = {k: list(v) if isinstance(v, tuple) else v for k, v in given.items()}
@@ -42,6 +42,8 @@ def _adhoc(**options) -> View | None:
 @click.option("-i", "--instance", "only", multiple=True, metavar="NAME", help="Only this site; repeat for several.")
 @click.option("--category", multiple=True, type=int, metavar="N", help="Slurp this category and all below it.")
 @click.option("--event", multiple=True, type=int, metavar="N", help="Slurp this event.")
+@click.option("--favorites", is_flag=True, help="Slurp the categories I have favorited on the site.")
+@click.option("--managing", is_flag=True, help="Slurp the categories I have management rights in.")
 @click.option("--mine", is_flag=True, help="Keep only events I chair, or speak at or author a talk at.")
 @click.option("--title", metavar="REGEX", help="Keep only events with a title that matches.")
 @click.option("--detail", type=click.Choice(DETAILS), help="Events only, or also their agendas. Default: events.")
@@ -52,7 +54,7 @@ def _adhoc(**options) -> View | None:
 @click.option("-n", "--plan", is_flag=True, help="Say what would be fetched, and fetch nothing.")
 @click.option("--check", is_flag=True, help="Try each site and its credentials, and fetch nothing.")
 @pass_context
-def slurp(ctx, views, only, category, event, mine, title, detail, materials, since, until, directory, plan, check) -> None:
+def slurp(ctx, views, only, category, event, favorites, managing, mine, title, detail, materials, since, until, directory, plan, check) -> None:
     """Keep parts of Indico sites as a journal.
 
     Sites and views are defined in the config file, under
@@ -61,8 +63,9 @@ def slurp(ctx, views, only, category, event, mine, title, detail, materials, sin
     events, or their agendas too), and which attached files to download.
     Name views to run just those; give none to run them all.
 
-    Without a view in the config, give --category or --event to say what to
-    keep.  Everything a run fetches is added to what earlier runs kept, in
+    Without a view in the config, give --category, --event, --favorites or
+    --managing to say what to keep.  The last two are the categories of your
+    dashboard, looked up on the site; they need a token with `read:everything`.  Everything a run fetches is added to what earlier runs kept, in
     files that are never changed, so views may overlap and be run in any
     order.  A view with `since = "incremental"` goes on from where its last
     run left off.  Without credentials only public events are seen.
@@ -75,7 +78,7 @@ def slurp(ctx, views, only, category, event, mine, title, detail, materials, sin
     try:
         instances, configured = core.load(settings)
         extra = _adhoc(
-            category=category, event=event, mine=mine, title=title, detail=detail,
+            category=category, event=event, favorites=favorites, managing=managing, mine=mine, title=title, detail=detail,
             materials=materials, since=since, until=until,
         )
         if check:
