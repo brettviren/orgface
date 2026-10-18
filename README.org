@@ -265,7 +265,9 @@ config file and its own optional dependencies.
 org slurp --list                          # sources, and whether installed
 org slurp github recent                   # GitHub's API, into a dated file
 org slurp github archive export.tar.gz    # keep an account export's JSON
+org slurp inspirehep --author Brett.Viren.1   # one author's InspireHEP profile and papers
 org orger github --to github.org
+org orger inspirehep --to inspirehep.org
 #+end_src
 
 Sources can also be provided by other packages; see the wiki's

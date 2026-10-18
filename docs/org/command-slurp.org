@@ -3,9 +3,10 @@
 #+summary: Fetch data from an outside source into durable local files.
 #+audience: user
 #+status: current
-#+updated: 2026-10-17
+#+updated: 2026-10-18
 #+source: src/orgface/commands/slurp.py
 #+source: src/orgface/sources/github/
+#+source: src/orgface/sources/inspirehep/
 
 Gets data from a [[file:sources.org][source]] and keeps it on this computer. A source is a
 subcommand, so what there is to slurp is what =--list= shows.
@@ -14,6 +15,7 @@ subcommand, so what there is to slurp is what =--list= shows.
 org slurp --list                          # the sources, installed or not
 org slurp github recent                   # GitHub's API, into a dated file
 org slurp github archive export.tar.gz    # an account export's metadata
+org slurp inspirehep --author Brett.Viren.1   # one author's InspireHEP data
 #+end_src
 
 What is kept is the exporter's own output, not a digest of it. A fix to
@@ -66,6 +68,50 @@ include_traffic    = false
 The directories default to the paths shown, under the XDG data directory.
 [[file:command-orger.org][=org orger github=]] reads them through HPI, whose own configuration has to
 name the same directories (=export_path= and =gdpr_dir= of its =github=).
+
+* inspirehep
+
+Needs no extra and no key: the public API of [[https://inspirehep.net][InspireHEP]] is asked with the
+standard library. One command gathers everything InspireHEP has about one
+author and writes =inspirehep-DATE.json=, replaced by another fetch on the
+same day, with other days kept.
+
+The author is an INSPIRE author number (=984608=, or the URL of the author's
+page), a BAI (=Brett.Viren.1=) or an ORCID. It is the first that is found
+of =--author=, the environment (=ORGFACE_SLURP_INSPIREHEP_AUTHOR=) and
+=author= in the config.
+
+What it gathers, each record as the API gave it:
+
+- the author's profile: names, identifiers, positions (employment and
+  education), advisors, and the experiments they say they are part of;
+- the papers, without their author lists and references, which dwarf all
+  else; with abstracts, identifiers, citation counts, collaborations;
+- the citation summary: h-index and counts;
+- the seminars the author spoke at and the students who name them as an
+  advisor;
+- the records of the experiments and institutions those refer to.
+
+=--include seminars= (repeatable; one of =literature=, =summary=,
+=seminars=, =students=, =experiments=, =institutions=) fetches only some of
+it. A few hundred papers take about half a minute, because the API allows
+roughly 15 requests every 5 seconds; a request it answers with "slow down"
+is waited out, and a server error is tried again.
+
+Each dump is the author's whole state at the time. [[file:command-orger.org][=org orger inspirehep=]] uses,
+for each part, the newest dump that has it, so earlier dumps are history
+and can be deleted.
+
+#+begin_src conf-toml
+[slurp.inspirehep]
+author    = "Brett.Viren.1"
+directory = "~/.local/share/orgface/slurp/inspirehep"
+# url     = "https://inspirehep.net/api"
+# pause   = 400     # milliseconds between requests
+#+end_src
+
+HPI's configuration has to name the directory as the =export_path= of its
+=inspirehep=.
 
 * Related
 

@@ -15,10 +15,10 @@ A source distributed on its own registers the same object under an entry
 point group, in its ``pyproject.toml``::
 
     [project.entry-points."orgface.slurp"]
-    inspirehep = "orgface_inspirehep:SLURP"
+    mastodon = "orgface_mastodon:SLURP"
 
     [project.entry-points."orgface.orger"]
-    inspirehep = "orgface_inspirehep:ORGER"
+    mastodon = "orgface_mastodon:ORGER"
 
 Either way the command appears under ``orgface slurp`` or ``orgface
 orger``, and its settings under ``[slurp.NAME]`` or ``[orger.NAME]`` in

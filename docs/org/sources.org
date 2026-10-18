@@ -3,7 +3,7 @@
 #+summary: What a source is, how it is configured, and how to add one from outside orgface.
 #+audience: both
 #+status: current
-#+updated: 2026-10-17
+#+updated: 2026-10-18
 #+source: src/orgface/sources/__init__.py
 #+source: src/orgface/commands/sourcegroup.py
 
@@ -29,6 +29,11 @@ The files a slurp keeps are the durable record. Everything after them can
 be regenerated, so the cache of whichever library reads them is
 disposable, and a parser fixed later can be run over old files.
 
+Bundled so far: =github= (its API and its account export) and =inspirehep=
+(one author's profile, papers, seminars and students). Adding the next one
+is described in the =add-source= skill, =skills/add-source/SKILL.md=, which
+covers the HPI and orger sides as well.
+
 * Installing what a source needs
 
 A source whose dependencies are missing is still listed, marked =missing=,
@@ -36,8 +41,13 @@ with how to get them. Bundled sources name their dependencies as an extra
 of the same name in =pyproject.toml=:
 
 #+begin_src sh
-uv tool install -e '.[github]'
+uv tool install -e '.[github]'       # ghexport, orger, HPI
+uv tool install -e '.[inspirehep]'   # orger, HPI; slurping it needs nothing
 #+end_src
+
+The =slurp= half of a source may need nothing at all, as =slurp inspirehep= does,
+which talks to the API with the standard library. Only the =orger= half is
+then marked =missing= on a computer without orger and HPI.
 
 * Configuring a source
 
@@ -67,10 +77,10 @@ it:
 
 #+begin_src toml
 [project.entry-points."orgface.slurp"]
-inspirehep = "orgface_inspirehep:SLURP"
+mastodon = "orgface_mastodon:SLURP"
 
 [project.entry-points."orgface.orger"]
-inspirehep = "orgface_inspirehep:ORGER"
+mastodon = "orgface_mastodon:ORGER"
 #+end_src
 
 #+begin_src python
@@ -80,17 +90,17 @@ from orgface.config import parse_path, resolve_section
 from orgface.sources import Source, setting
 
 SETTINGS = (
-    setting("slurp", "inspirehep", "directory", None, parse_path, "Where dumps go."),
+    setting("slurp", "mastodon", "directory", None, parse_path, "Where dumps go."),
 )
 
-@click.command("inspirehep")
+@click.command("mastodon")
 @pass_context
 def command(ctx):
-    """Fetch my papers from InspireHEP."""
-    settings = resolve_section(ctx.config, "slurp.inspirehep", SETTINGS)
+    """Fetch my toots."""
+    settings = resolve_section(ctx.config, "slurp.mastodon", SETTINGS)
     ...
 
-SLURP = Source(kind="slurp", name="inspirehep", summary="My papers",
+SLURP = Source(kind="slurp", name="mastodon", summary="My toots",
                command=command, settings=SETTINGS, requires=("requests",))
 #+end_src
 

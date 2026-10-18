@@ -3,9 +3,10 @@
 #+summary: Make org content from data already on this computer.
 #+audience: user
 #+status: current
-#+updated: 2026-10-17
+#+updated: 2026-10-18
 #+source: src/orgface/commands/orger.py
 #+source: src/orgface/sources/github/
+#+source: src/orgface/sources/inspirehep/
 
 Makes org content from a [[file:sources.org][source]]. Nothing here uses the network: the data is
 what [[file:command-slurp.org][=org slurp=]] kept, or anything else already on this computer.
@@ -15,6 +16,7 @@ org orger --list
 org orger github                    # writes github.org in this directory
 org orger github --to ~/org/gh.org
 org orger github --stdout           # print instead, to look first
+org orger inspirehep --to ~/org/inspire.org
 #+end_src
 
 * github
@@ -43,6 +45,39 @@ output      = "~/org/github.org"   # default: github.org in the current director
 pandoc      = true
 timestamps  = "inactive"           # inactive, active, plain or none
 # hpi_config = "~/.config/my"      # the directory holding HPI's my/config
+#+end_src
+
+* inspirehep
+
+Needs the =inspirehep= extra, which is orger and HPI, and an HPI whose
+=my.inspirehep= and an orger whose =modules.inspirehep= are the ones added
+for it (see the =add-source= skill). It does what =python -m
+orger.modules.inspirehep= does. Like =github= the file is regenerated whole
+and read-only.
+
+The file has the author as a node with their employment and education
+beneath it, then the experiments and collaborations (joining what the
+profile says with what the papers are signed with), the publications, the
+seminars and the students. A paper is dated with InspireHEP's earliest
+date; when that is only a year or a month the first day is used. Identifiers
+are properties: =ARXIV=, =DOI=, =INSPIRE_RECID=, =TEXKEY=, =CITATIONS=.
+
+HPI's configuration must say where [[file:command-slurp.org][=org slurp inspirehep=]] put the dumps:
+
+#+begin_src python
+# ~/.config/my/my/config/__init__.py
+class inspirehep:
+    export_path = '~/.local/share/orgface/slurp/inspirehep'
+#+end_src
+
+** Settings
+
+#+begin_src conf-toml
+[orger.inspirehep]
+output      = "~/org/inspirehep.org"   # default: inspirehep.org in the current directory
+pandoc      = true                     # accepted for uniformity; nothing here is converted
+timestamps  = "inactive"
+# hpi_config = "~/.config/my"
 #+end_src
 
 * Related

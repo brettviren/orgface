@@ -40,6 +40,12 @@ github = [
     "orger",
     "HPI[optional]",
 ]
+# Slurping it needs nothing; this is for making org, which needs the
+# my.inspirehep and orger.modules.inspirehep that are not (yet) released.
+inspirehep = [
+    "orger",
+    "HPI[optional]",
+]
 
 [build-system]
 # 77.0.3 is the first release supporting PEP 639 license expressions.
@@ -59,7 +65,7 @@ dev = [
     "pytest>=8",
     # The tests cover every backend and both service front ends, so a
     # development area needs the extras a user picks and chooses.
-    "orgface[orgfs,semantic,service,github]",
+    "orgface[orgfs,semantic,service,github,inspirehep]",
 ]
 
 [tool.pytest.ini_options]
