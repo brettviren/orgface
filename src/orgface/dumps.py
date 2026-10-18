@@ -31,14 +31,21 @@ def write_dump(
 ) -> Path:
     """Keep ``data`` as the dump for ``today``, replacing one from earlier today.
 
-    The file is named ``PREFIX-DATE.json`` and appears all at once, so a
-    reader never meets a half-written dump.  The temporary file is made
-    beside the directory, not in it, because HPI reads every file in the
-    directory.
+    The file is named ``PREFIX-DATE.json``; see :func:`write_json`.
     """
     today = today or date.today()  # noqa: DTZ011 -- a file for each day where the user is
+    return write_json(data, directory, f"{prefix}-{today.isoformat()}.json")
+
+
+def write_json(data: Any, directory: Path, name: str) -> Path:
+    """Keep ``data`` as the file ``name`` in ``directory``, replacing any such file.
+
+    The file appears all at once, so a reader never meets a half-written
+    one.  The temporary file is made beside the directory, not in it,
+    because HPI reads every file in the directory.
+    """
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / f"{prefix}-{today.isoformat()}.json"
+    target = directory / name
     handle, temporary = tempfile.mkstemp(prefix=f".{directory.name}.", dir=directory.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:

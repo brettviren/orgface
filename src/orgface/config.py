@@ -137,6 +137,36 @@ def parse_count(value: Any) -> int | None:
     return number
 
 
+_SIZE_UNITS = {
+    "": 1, "b": 1,
+    "k": 1000, "kb": 1000, "m": 1000**2, "mb": 1000**2, "g": 1000**3, "gb": 1000**3,
+    "kib": 1 << 10, "mib": 1 << 20, "gib": 1 << 30,
+}
+
+_SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([a-z]*)")
+
+
+def parse_size(value: Any) -> int | None:
+    """Coerce a size to whole bytes; None means "no limit".
+
+    Accepts a number of bytes or a string such as ``"50MB"`` (decimal) or
+    ``"2GiB"`` (binary), or ``"none"``.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ConfigError(f"invalid size: {value!r}")
+    if isinstance(value, (int, float)):
+        return int(value)
+    text = str(value).strip().lower()
+    if text in _NEVER - {"0"}:
+        return None
+    found = _SIZE_RE.fullmatch(text)
+    if not found or found.group(2) not in _SIZE_UNITS:
+        raise ConfigError(f"invalid size: {value!r}")
+    return int(float(found.group(1)) * _SIZE_UNITS[found.group(2)])
+
+
 def parse_bool(value: Any) -> bool:
     if isinstance(value, bool):
         return value
@@ -457,6 +487,9 @@ def _toml_value(setting: Setting, value: Any) -> str | None:
         # An absent duration means "no expiry", which must be said
         # explicitly or the file would fall back to the default.
         return '"never"' if setting.coerce is parse_duration else None
+    if isinstance(value, dict):
+        # A table of tables, such as a source's instances, has no one-line form.
+        return None
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):

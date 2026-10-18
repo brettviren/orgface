@@ -17,102 +17,38 @@ https://github.com/inspirehep/rest-api-doc
 
 from __future__ import annotations
 
-import json
 import logging
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+
+from ...httpclient import RETRY, JsonClient, RequestError
+
+__all__ = ["API", "MAX_PAGE", "RETRY", "Client", "InspireError"]
 
 log = logging.getLogger(__name__)
 
 API = "https://inspirehep.net/api"
 
-#: HTTP statuses worth another try: too many requests, and a server having a bad moment.
-RETRY = frozenset({429, 500, 502, 503, 504})
-
 #: The most hits a page may hold.
 MAX_PAGE = 250
 
 
-class InspireError(Exception):
+class InspireError(RequestError):
     """The API could not be asked, or did not answer in a way that makes sense."""
 
 
-class Client:
+class Client(JsonClient):
     """Asks the InspireHEP API for JSON.
 
     ``pause`` is kept between successive requests to stay inside the rate
     limit.  ``sleep`` is the clock to wait with, so a test need not wait.
     """
 
-    def __init__(
-        self,
-        base: str = API,
-        *,
-        timeout: float = 60.0,
-        retries: int = 5,
-        pause: float = 0.4,
-        user_agent: str = "orgface (https://github.com/brettviren/orgface)",
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self.base = base.rstrip("/")
-        self.timeout = timeout
-        self.retries = retries
-        self.pause = pause
-        self.user_agent = user_agent
-        self._sleep = sleep
-        self.requests = 0
+    Error = InspireError
 
-    # -- one request
-
-    def url(self, path: str, **params: Any) -> str:
-        """The URL of ``path`` below the base, with ``params`` encoded.
-
-        Spaces become ``%20`` and ``$`` is encoded: the API refuses a query
-        that is not properly encoded.  A list is joined with commas, as
-        ``fields`` takes it.  A parameter that is None is left out.
-        """
-        wanted = {
-            key: ",".join(value) if isinstance(value, (list, tuple)) else value
-            for key, value in params.items()
-            if value is not None
-        }
-        url = f"{self.base}/{path.strip('/')}"
-        if wanted:
-            url += "?" + urlencode(wanted, quote_via=quote, safe=",")
-        return url
-
-    def fetch(self, url: str) -> Any:
-        """GET ``url`` and decode the JSON, retrying what is worth retrying."""
-        for attempt in range(self.retries + 1):
-            self._sleep(self.pause)
-            self.requests += 1
-            log.debug("GET %s", url)
-            request = Request(url, headers={"Accept": "application/json", "User-Agent": self.user_agent})
-            try:
-                with urlopen(request, timeout=self.timeout) as response:
-                    return json.load(response)
-            except HTTPError as exc:
-                if exc.code not in RETRY or attempt == self.retries:
-                    raise InspireError(f"{url}: {exc.code} {exc.reason}{_detail(exc)}") from exc
-                wait = _retry_after(exc, attempt)
-                log.info("%s answered %d; waiting %.1fs", url, exc.code, wait)
-            except (URLError, TimeoutError, ConnectionError) as exc:
-                if attempt == self.retries:
-                    raise InspireError(f"{url}: {exc}") from exc
-                wait = 2.0 ** attempt
-                log.info("%s: %s; waiting %.1fs", url, exc, wait)
-            except json.JSONDecodeError as exc:
-                raise InspireError(f"{url}: the answer is not JSON: {exc}") from exc
-            self._sleep(wait)
-        raise AssertionError("unreachable")  # pragma: no cover
-
-    def get(self, path: str, **params: Any) -> Any:
-        """The JSON at ``path``, e.g. ``get("authors/984608")``."""
-        return self.fetch(self.url(path, **params))
+    def __init__(self, base: str = API, **options: Any) -> None:
+        super().__init__(base, **options)
 
     # -- the things the API offers
 
@@ -155,21 +91,3 @@ class Client:
         """The aggregations of a named facet over a search, e.g. ``citation-summary``."""
         return self.get(f"{collection}/facets", q=query, facet_name=facet_name)
 
-
-def _detail(exc: HTTPError) -> str:
-    """What the API said about its refusal, if it said anything in JSON."""
-    try:
-        body = json.loads(exc.read().decode("utf-8", "replace"))
-    except (ValueError, OSError):
-        return ""
-    message = body.get("message") if isinstance(body, dict) else None
-    return f" ({message})" if message else ""
-
-
-def _retry_after(exc: HTTPError, attempt: int) -> float:
-    """Seconds to wait: what the server asked for, else a growing wait."""
-    asked = exc.headers.get("Retry-After") if exc.headers else None
-    try:
-        return max(0.0, float(asked)) if asked is not None else 2.0 ** attempt
-    except ValueError:
-        return 2.0 ** attempt
