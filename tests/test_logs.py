@@ -95,3 +95,83 @@ def test_a_bad_level_on_the_command_line(runner) -> None:
     result = runner.invoke(main, ["-L", "chatty", "config", "paths"])
     assert result.exit_code != 0
     assert "chatty" in result.output
+
+
+# -- several processes, one file ---------------------------------------------
+
+
+def test_a_node_is_named_after_the_logger_without_moving_the_columns(tmp_path) -> None:
+    path = tmp_path / "orgface.log"
+    logs.setup(str(path), "debug", node="slurp.github")
+    logging.getLogger("orgface.test").info("hello")
+    plain = tmp_path / "plain.log"
+    logs.setup(str(plain), "debug")
+    logging.getLogger("orgface.test").info("hello")
+    named, unnamed = path.read_text().rstrip(), plain.read_text().rstrip()
+    assert named.endswith("INFO    orgface.test (slurp.github): hello")
+    assert unnamed.endswith("INFO    orgface.test: hello")
+    # Everything before the logger's name is laid out alike.
+    assert named.index("INFO") == unnamed.index("INFO")
+    # The time (HH:MM:SS.mmm, 12 characters) differs; the level column is the same.
+    assert named.split("orgface.test")[0][12:] == unnamed.split("orgface.test")[0][12:]
+
+
+def test_every_line_of_a_record_names_the_node(tmp_path) -> None:
+    path = tmp_path / "orgface.log"
+    logs.setup(str(path), "debug", node="orger.github")
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        logging.getLogger("orgface.test").exception("it failed")
+    lines = path.read_text().splitlines()
+    assert len(lines) > 3  # the message, then the traceback
+    assert all("orgface.test (orger.github): " in line for line in lines)
+    assert lines[-1].endswith("ValueError: boom")
+
+
+def test_without_a_node_a_traceback_is_left_as_it_always_was(tmp_path) -> None:
+    path = tmp_path / "orgface.log"
+    logs.setup(str(path), "debug")
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        logging.getLogger("orgface.test").exception("it failed")
+    lines = path.read_text().splitlines()
+    assert "orgface.test: it failed" in lines[0]
+    assert lines[-1] == "ValueError: boom"
+
+
+WRITER = """
+import logging, sys
+from orgface import logs
+sink, node, count, size = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+logs.setup(sink, "debug", node)
+log = logging.getLogger("orgface.writer")
+for i in range(count):
+    log.info("%s %d %s", node, i, "x" * size)
+"""
+
+
+def test_processes_sharing_a_file_never_tear_a_line(tmp_path) -> None:
+    import subprocess
+    import sys
+
+    path = tmp_path / "shared.log"
+    count, size = 300, 20_000  # lines well over a stdio buffer
+    nodes = [f"node{n}" for n in range(6)]
+    procs = [
+        subprocess.Popen([sys.executable, "-c", WRITER, str(path), node, str(count), str(size)])
+        for node in nodes
+    ]
+    assert [p.wait(timeout=60) for p in procs] == [0] * len(nodes)
+
+    lines = path.read_text().splitlines()
+    assert len(lines) == count * len(nodes)
+    seen: dict[str, list[int]] = {node: [] for node in nodes}
+    for line in lines:
+        head, _, tail = line.partition(": ")
+        node = head.split("(")[1].rstrip(")")
+        who, number, filler = tail.split(" ")
+        assert who == node and filler == "x" * size
+        seen[node].append(int(number))
+    assert all(numbers == list(range(count)) for numbers in seen.values())

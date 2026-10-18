@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Literal
 
+from ..logs import NODE_ENV
 from .plan import Graph, Node
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,8 @@ class _Running:
                 stdin=subprocess.DEVNULL,
                 stdout=self._out,
                 stderr=subprocess.STDOUT,
+                # So that what the node logs to a shared sink says it was the node.
+                env={**os.environ, NODE_ENV: node.id},
                 start_new_session=True,
             )
         except BaseException:

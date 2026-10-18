@@ -117,7 +117,7 @@ def _run(ctx, nodes, everything, dry_run, status, parallel, timeout, deadline) -
         return
 
     try:
-        outcomes = runner.run(config, chosen, ctx.config_path)
+        outcomes = runner.run(config, chosen, ctx.config_path, ctx.log_sink, ctx.log_level)
     except lock.LockHeld as exc:
         log.info("not running: %s", exc)
         click.get_current_context().exit(LOCKED)

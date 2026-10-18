@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
-from .. import xdgpaths
+from .. import logs, xdgpaths
 from ..config import Config
 from ..sources import registry
 from . import executor, lock, plan, report
@@ -47,23 +47,37 @@ def graph(config: Config, selectors: Iterable[str] = ()) -> plan.Graph:
     return whole.select(selectors) if selectors else whole
 
 
-def orgface_argv(config_path: Path | None) -> list[str]:
-    """How to run orgface again, as this one was run."""
-    argv = [sys.executable, "-m", "orgface"]
+def orgface_argv(
+    config_path: Path | None, log_sink: str = "stderr", log_level: str = "info"
+) -> list[str]:
+    """How to run orgface again, as this one was run.
+
+    The log options go along so a node logs where and as much as this run
+    does.  The nodes share a file sink; see :mod:`orgface.logs`.
+    """
+    argv = [sys.executable, "-m", "orgface", "-L", log_level]
+    if log_sink in logs.STREAMS:
+        argv += ["-l", log_sink]
+    else:
+        argv += ["-l", str(Path(log_sink).expanduser().resolve())]
     if config_path is not None:
         argv += ["-c", str(config_path.resolve())]
     return argv
 
 
 def run(
-    config: Config, chosen: plan.Graph, config_path: Path | None = None
+    config: Config,
+    chosen: plan.Graph,
+    config_path: Path | None = None,
+    log_sink: str = "stderr",
+    log_level: str = "info",
 ) -> dict[str, Outcome]:
     """Run ``chosen`` while holding the lock; raise :class:`.lock.LockHeld` if it is taken."""
     started = datetime.now().astimezone()
     with lock.exclusive(lock_file()):
         outcomes = executor.execute(
             chosen,
-            orgface_argv(config_path),
+            orgface_argv(config_path, log_sink, log_level),
             log_dir(),
             parallel=config.run_parallel,
             deadline=config.run_deadline,

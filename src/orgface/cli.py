@@ -10,6 +10,7 @@ data modules and to :mod:`orgface.ui` for rendering.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import click
@@ -28,10 +29,18 @@ CONTEXT_SETTINGS = {
 class Context:
     """Shared state handed to every subcommand."""
 
-    def __init__(self, config: Config, config_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        config: Config,
+        config_path: Path | None = None,
+        log_sink: str = "stderr",
+        log_level: str = "info",
+    ) -> None:
         self.config = config
-        #: The file named with ``-c``, for commands that run orgface again.
+        #: What ``-c``, ``-l`` and ``-L`` said, for commands that run orgface again.
         self.config_path = config_path
+        self.log_sink = log_sink
+        self.log_level = log_level
 
 
 pass_context = click.make_pass_decorator(Context)
@@ -97,7 +106,7 @@ def main(
     lifetime.
     """
     try:
-        logs.setup(log_sink, log_level)
+        logs.setup(log_sink, log_level, os.environ.get(logs.NODE_ENV) or None)
     except logs.LogError as exc:
         raise click.ClickException(str(exc)) from exc
     log.debug("orgface %s: %s", __version__, ctx.invoked_subcommand)
@@ -116,7 +125,7 @@ def main(
         "configuration from %s",
         ", ".join(str(source) for source in config.sources) or "defaults only",
     )
-    ctx.obj = Context(config, config_path)
+    ctx.obj = Context(config, config_path, log_sink, log_level.lower())
 
 
 def _register() -> None:

@@ -10,6 +10,7 @@ without touching the network, which makes a real failing node.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -120,3 +121,24 @@ def test_a_second_run_while_one_goes_exits_75_and_runs_nothing(runner, config):
     assert result.exit_code == 75
     assert not jobs.record_file().exists()
     assert not jobs.log_dir().exists()
+
+
+def test_the_nodes_log_to_the_shared_sink_and_say_which_they_are(runner, config, tmp_path):
+    sink = tmp_path / "run.log"
+    result = runner.invoke(main, ["-L", "debug", "-l", str(sink), "-c", config, "run", "--all"])
+    assert result.exit_code == 1
+
+    lines = sink.read_text().splitlines()
+    # The node's own process logged its configuration being read.
+    own = [line for line in lines if "(slurp.github)" in line]
+    assert any("orgface.cli (slurp.github): configuration from" in line for line in own)
+    # The run itself is there too, named for no node.
+    assert any("orgface.jobs.executor: slurp.github: starting" in line for line in lines)
+    # Every line starts with the time and the level.
+    assert all(re.match(r"\d\d:\d\d:\d\d\.\d{3} [A-Z]+ ", line) for line in lines)
+
+
+def test_nodes_log_at_the_level_the_run_was_given(runner, config, tmp_path):
+    sink = tmp_path / "run.log"
+    runner.invoke(main, ["-L", "warning", "-l", str(sink), "-c", config, "run", "--all"])
+    assert not sink.exists() or "(slurp.github)" not in sink.read_text()

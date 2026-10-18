@@ -674,6 +674,22 @@ begins: the last line before a stall names what is being waited on — an
 =emacsclient= or =pass= run, or a request to an embedding service and its
 timeout.
 
+=org run= passes =-l= and =-L= on to the process of each node, so the
+nodes log where and as much as the run does. Several processes can share
+a log file: each record is written whole, with a single =write= to a file
+opened for appending, so lines of different nodes may interleave but none
+is torn. A node's lines name it in parentheses after the logger, leaving
+the time and level columns alone, and so does each line of a traceback:
+
+#+begin_example
+12:00:01.204 DEBUG   orgface.jobs.executor: slurp.github: starting ...
+12:00:01.530 INFO    orgface.sources.github.core (slurp.github): fetching from the GitHub API
+#+end_example
+
+The sink should be on a local file system; appends over NFS are not atomic.
+With the default =stderr= sink the nodes' log lines go to each node's own
+file under the run's state directory, as the rest of their output does.
+
 * Notes and limitations
 
 *Your message text is never expanded.* Splicing text into a capture
