@@ -267,9 +267,10 @@ org slurp github recent                   # GitHub's API, into a dated file
 org slurp github archive export.tar.gz    # keep an account export's JSON
 org slurp inspirehep --author Brett.Viren.1   # one author's InspireHEP profile and papers
 org slurp indico                          # parts of Indico sites: events, agendas, slides
+org convert indico                        # the text of downloaded slides and papers, as org
 org orger github --to github.org
 org orger inspirehep --to inspirehep.org
-org orger indico --to indico.org
+org orger indico --to indico            # a directory: agenda files, pages of events
 #+end_src
 
 Sources can also be provided by other packages; see the wiki's

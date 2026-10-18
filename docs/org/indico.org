@@ -36,7 +36,7 @@ agendas of some months, the slides of a single workshop. So:
   to what earlier runs of any view kept. Views may overlap, and be run in
   any order and at any time.
 - What a run finds goes into a /journal/ of files that are never changed
-  afterwards. The org file is made from the journal, and made again whenever
+  afterwards. The org files are made from the journal, and made again whenever
   you like.
 
 * Sites
@@ -395,13 +395,15 @@ The client copes with these, and the tests pin each:
   the expensive one, and =incremental= makes the rest cheap. A run logs its
   progress (=-L info=) and a node of =org run= should be given a long timeout.
 
-* The org file
+* The org files
 
 #+begin_src sh
-org orger indico --to ~/org/orger/indico.org
+org orger indico --to ~/org/orger/indico       # a directory
+org orger indico --horizon 90                  # agenda files look 90 days ahead
+org convert indico                             # text of the downloaded files, into the same directory
 #+end_src
 
-needs the =indico= extra and the =my.indico= and =orger.modules.indico= of the
+need the =indico= extra and the =my.indico= and =orger.modules.indico= of the
 HPI and orger forks (=install.sh=). HPI's config must name the journal:
 
 #+begin_src python
@@ -409,51 +411,146 @@ class indico:
     export_path = '~/.local/share/my/indico/journal'
 #+end_src
 
-The file has a heading for each site; below it the categories as a tree; in
-each category its events, newest first; in each event, when it has an agenda,
-the talks, with speakers, the files and the sub-contributions. A file that was
-downloaded is linked as =file:=, one that was not as its address on the site.
-Events and talks you take part in are tagged =mine=.
+What is made is a directory, because one file for a site is too big to use and
+too coarse to link to, search or synchronise:
+
+#+begin_example
+indico/
+  agenda/
+    favorites.org            events coming up in the categories you favorited
+    managing.org             the same for the categories you manage
+  presentations/
+    index.org                the sites
+    SITE/                    fnal/, bnl/: the names you gave your instances
+      index.org              events of yours first, then favorites, managed, the top categories
+      category/CID.org       a category: where it is, what is below it, its events by year
+      event/NNNN/EID/        NNNN is EID // 1000, so no directory holds thousands
+        event.org            the event, its talks, speakers and files
+        aATT-NAME.org        the text of an attached file (org convert indico)
+#+end_example
+
+Everything is generated, read-only, and written only if its text changed, so a
+synchroniser such as syncthing sees nothing happen when nothing did. Nothing is
+ever deleted or moved: what is no longer made stays, and what is beside the
+generated files (the text of attachments) is never touched.
+
+** Agenda files
+
+=agenda/favorites.org= has a heading with an active timestamp for each event
+that starts between yesterday and =horizon= days ahead (60; =[orger.indico]
+horizon= or =--horizon=) and is in a category you favorited or below one. A
+multi-day event is a range, times are in the time zone of the computer, and
+an event that began yesterday and is still on is there. Put the file in
+=org-agenda-files=:
+
+#+begin_src emacs-lisp
+(add-to-list 'org-agenda-files "~/org/orger/indico/agenda/favorites.org")
+#+end_src
+
+=agenda/managing.org= is the same for the categories you manage. Which categories
+those are is what the journal's last run with =favorites= or =managing= saw, so
+the agenda files need only a cheap view of events, no agendas, run daily:
+
+#+begin_src conf-toml
+[slurp.indico.view.coming]
+favorites = true
+managing  = true
+since     = "-7d"
+until     = "+90d"
+#+end_src
+
+An item says where the event is, who chairs it, the first of its description,
+and links to the event's page if there is one.
+
+** Event pages and categories
+
+Only events whose agenda was slurped get a page, =event.org=; events seen only as
+events are a line on the page of their category, linking to the site. When a
+view later brings the agenda, the event gains its page at the path it would
+always have had. The path has the event number and nothing else, so titles
+edited on the site, a category moved, or more of the site slurped never move it.
+Where an event is in the category tree is said by the category pages, which
+link up to the categories above and down to those below.
+
+On an event page the talks are the sub-headings, with speakers, and under each
+the files. A file shows up to three links:
+
+- =text= -- the text of it, if =org convert indico= has made it (see below);
+- =file= -- the downloaded file. The raw files stay out of the synchronised
+  directory: in a few months the public events of two sites had 20 GB of
+  attachments, most of it video. So the event heading gets =:ATTACH_DIR:= (and
+  =:ATTACH_DIR_INHERIT: t=), pointing at where the files are, with =~= for the
+  home directory so that it means the same on another computer, and the link
+  is =attachment:aATT-CHECKSUM/name.pdf=. =C-c C-a= works there. On a computer
+  without the raw files the link just does not open;
+- =site= -- the file on the site, which always works.
+
+** Text of the files
+
+=org convert indico= makes an org file of the text of each downloaded file whose
+kind has text: PDF (=pdftotext=), PPTX, DOCX, ODP, ODT and XLSX (read from the
+XML in them, with a limit on how much is unpacked), DOC (=antiword=), plain
+text, and with =types= also PPT, XLS and RTF through LibreOffice, which is
+slow. It writes =aATT-NAME.org= beside the event's page, so a hit in a search
+leads straight to the talk. Each is a document of its own, with =CHECKSUM=,
+=FILENAME=, =CONVERTER=, =STATUS= and the talk and event ids as properties, links
+to the talk, the event and the site, and the text in an example block, protected
+the way org asks (a line starting with =*= or =#+= gets a comma). A file is
+converted once; the site's checksum is kept, and a file that changed is done
+again. A file with no text (scanned pages) gets a document saying so and is
+not tried again; one that fails to convert is reported and tried again next time.
+
+#+begin_src conf-toml
+[convert.indico]
+# output   = "~/org/orger/indico"   # default: the output of [orger.indico]
+# types    = "pdf,pptx,docx,odp,odt,xlsx,doc,txt,md"
+# max_size = "200MB"                # convert no file bigger than this
+# max_text = "2MB"                  # keep no more text than this of a file
+# timeout  = 120                    # seconds for one file
+#+end_src
+
+To search the lot, index the pages and the text, which are all org documents:
+
+#+begin_src sh
+org store add $(find ~/org/orger/indico/presentations -name '*.org')
+#+end_src
 
 ** Links that last
 
-The file is made again, whole, whenever the journal grows, and what is in it
-changes with what has been slurped. So that does not break anything that
-refers to it:
+Every entry has an =ID= that is a UUID derived from its address on the site,
+and a =CUSTOM_ID= made from the site's own numbers; neither depends on
+which view found the entry, on its title, or on where it is in the files.
 
-- There is one file, =indico.org=, for all sites, whatever has been slurped.
-- Every entry has an =ID= that is a UUID derived from its address on the site,
-  and a =CUSTOM_ID= made from the site's own numbers; neither depends on
-  which view found the entry, on its title, or on where it is in the file.
+| entry              | =CUSTOM_ID=                                  | in                  |
+|--------------------+----------------------------------------------+---------------------|
+| site               | =indico_fnal=                                | =SITE/index.org=    |
+| category           | =indico_fnal_cat10=                          | =category/10.org=   |
+| event              | =indico_fnal_e8406=                          | =event.org=         |
+| talk               | =indico_fnal_e8406_c107311=                  | =event.org=         |
+| sub-contribution   | =indico_fnal_e8406_c107311_s1=               | =event.org=         |
+| text of a file     | =indico_fnal_a84044_text=                    | =aATT-NAME.org=     |
+| agenda item        | =indico_fnal_agenda_favorites_e8406=         | =agenda/*.org=      |
 
-| entry            | =CUSTOM_ID=                              |
-|------------------+------------------------------------------|
-| site             | =indico_fnal=                            |
-| category         | =indico_fnal_cat10=                      |
-| event            | =indico_fnal_e8406=                      |
-| talk             | =indico_fnal_e8406_c107311=              |
-| sub-contribution | =indico_fnal_e8406_c107311_s1=           |
-
-Talk numbers are those in the site's URLs, which are unique on the site, not
-the shorter number the event gives its talks (kept as =FRIENDLY_ID=). From
-another org file, =[[file:indico.org::#indico_fnal_e8406][the workshop]]= works,
-and =[[id:...]]= does once the file is in =org-id-extra-files=. The names of
-sites are part of the IDs: choose them once.
-
-The whole of a large site is a large file; slurp what you will use.
+Each is in exactly one file, because =org-id= does not cope with the same ID in
+two; the agenda items have their own IDs. Talk numbers are those in the site's
+URLs, which are unique on the site, not the shorter number the event gives its
+talks (kept as =FRIENDLY_ID=). From another org file,
+=[[file:indico/presentations/fnal/event/0008/8406/event.org::#indico_fnal_e8406][the workshop]]=
+works, and =[[id:...]]= does once the directory is in =org-id-extra-files=. The
+names of sites are part of the paths and IDs: choose them once.
 
 * Not yet
 
-This is the first phase, which keeps events, agendas and files. Planned, and
-not built: nodes of the =org run= graph for converting the downloaded files
-(PDF, slides, documents) to text kept beside them, for adding the org file and
-that text to the =org store= and embedding it for keyword and semantic search,
-and for other kinds of processing; those will be the first nodes that are
-neither =slurp= nor =orger=. The journal keeps each file's address and the
-site's checksum so that they can tell what has already been done.
+Planned, and not built: a node of the =org run= graph that adds the pages and the
+text to the =org store= and embeds them, for keyword and semantic search without
+the command above; =mine.org= for the talks you are to give; OCR for files that
+are pictures of text. =org convert= is the first node that is neither =slurp=
+nor =orger=: =sources = ["indico"]= in =[run]= now runs slurp, convert and
+orger, in that order.
 
 * Related
 
 - [[file:command-slurp.org][org slurp]] :: the command.
-- [[file:command-orger.org][org orger]] :: the org file.
+- [[file:command-orger.org][org orger]] :: the org files.
+- [[file:command-convert.org][org convert]] :: the text of the downloaded files.
 - [[file:sources.org][Sources]] :: configuration and secrets in general, and adding a source.

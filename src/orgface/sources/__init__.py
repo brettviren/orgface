@@ -5,9 +5,11 @@
 
 A *source* has a name and a kind.  The ``slurp`` kind fetches data from
 somewhere outside and keeps it locally in a durable form, typically
-dated JSON files.  The ``orger`` kind turns data that is already on this
-computer, such as a slurp's files, into org content.  One name, such as
-``github``, usually has both.
+dated JSON files.  The ``convert`` kind turns what a slurp kept that is not
+text, such as slides, into text, kept as org beside what ``orger`` makes.  The
+``orger`` kind turns data that is already on this computer, such as a slurp's
+files, into org content.  One name, such as ``github``, usually has the
+first and last; a graph runs a name's kinds in that order.
 
 A source is a :class:`Source`.  The ones bundled with orgface are the
 subpackages of this package, which expose a ``SLURP`` and/or an ``ORGER``.
@@ -50,7 +52,7 @@ from ..config import Setting
 
 log = logging.getLogger(__name__)
 
-Kind = Literal["slurp", "orger"]
+Kind = Literal["slurp", "convert", "orger"]
 
 #: The package that is the bundled origin of sources.
 BUNDLED = "orgface"

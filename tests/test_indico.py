@@ -40,7 +40,7 @@ ELSE = fake.person("Doe, Jane", "0" * 32)
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
 
 
-def site(**options) -> fake.FakeIndico:
+def site(extra: list | tuple = (), **options) -> fake.FakeIndico:
     """Three events in a small tree, one of them protected, one of them mine."""
     events = [
         fake.FakeEvent(
@@ -58,6 +58,7 @@ def site(**options) -> fake.FakeIndico:
         ),
         fake.FakeEvent(3, "Secret review", "2026-05-01", category=3, protected=True, chairs=[ME]),
         fake.FakeEvent(4, "Other category", "2026-06-01", category=5),
+        *extra,
     ]
     return fake.FakeIndico(
         events,
@@ -222,7 +223,9 @@ class TestClient:
         paths: dict = {}
         found = list(client(server).events(1, date(2025, 1, 1), date(2026, 12, 31), paths=paths))
         assert sorted(e["id"] for e in found) == ["1", "2"]  # 3 is protected, 4 is in another category
-        assert paths["2"] == [{"id": 0, "title": "Home"}, {"id": 2, "title": "Category 2"}]
+        assert paths["2"] == [
+            {"id": 0, "title": "Home"}, {"id": 1, "title": "Category 1"}, {"id": 2, "title": "Category 2"},
+        ]
 
     def test_an_event_overlapping_the_days_counts(self, server):
         found = list(client(server).events(0, date(2026, 3, 6), date(2026, 3, 6)))
@@ -612,6 +615,7 @@ class TestDashboard:
             assert self.listed(server) == [5]  # not the whole site
             assert [e["record"]["id"] for e in dump["events"]] == ["4"]
             assert dump["selection"]["favorites"] and dump["selection"]["looked_in"] == [5]
+            assert dump["dashboard"] == {"favorites": {"5": "Fav & Co"}}  # kept, for the agenda files
             assert found.events == 1
 
     def test_managed_categories_inside_one_another_are_looked_in_once(self, tmp_path):

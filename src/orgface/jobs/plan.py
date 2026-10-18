@@ -8,7 +8,7 @@ A *node* is one half of one source, named as its config table is:
 and which must finish before which::
 
     [run]
-    sources = ["github", "mail"]      # slurp.X -> orger.X, for each
+    sources = ["github", "mail"]      # slurp.X -> convert.X -> orger.X, for each part there is
 
     [run.node."slurp.github"]         # more about one node
     args = ["recent"]                 # what to put after `slurp github`
@@ -26,12 +26,12 @@ from __future__ import annotations
 import graphlib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from ..config import ConfigError, parse_duration
 
 #: The kinds of source, in the order a source's halves must run.
-KINDS = ("slurp", "orger")
+KINDS: tuple[Literal["slurp", "convert", "orger"], ...] = ("slurp", "convert", "orger")
 
 _NODE_KEYS = ("args", "timeout", "needs")
 
@@ -108,7 +108,7 @@ def _node_id(name: str, available: set[str], where: str) -> str:
     if name not in available:
         raise ConfigError(
             f"{where}: no source for node {name!r}; "
-            f"nodes are named like {KINDS[0]}.NAME or {KINDS[1]}.NAME"
+            f"nodes are named like {' or '.join(f'{kind}.NAME' for kind in KINDS)}"
         )
     return name
 
@@ -135,8 +135,8 @@ def build(table: Mapping[str, Any], available: set[str], timeout: int | None) ->
             raise ConfigError(f"[run] sources: no source called {source!r}")
         for name in halves:
             needs.setdefault(name, set())
-        if len(halves) == len(KINDS):
-            needs[halves[-1]].add(halves[0])
+        for before, after in zip(halves, halves[1:], strict=False):
+            needs[after].add(before)
 
     args: dict[str, list[str]] = {}
     limits: dict[str, int | None] = {}

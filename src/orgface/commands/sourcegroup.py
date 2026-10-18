@@ -14,7 +14,7 @@ from __future__ import annotations
 import click
 
 from ..cli import Context
-from ..config import ConfigError, check_section
+from ..config import SOURCE_KINDS, ConfigError, check_section
 from ..sources import Kind, Source, registry
 from . import HELP
 
@@ -65,7 +65,7 @@ class SourceGroup(click.Group):
         context = ctx.find_object(Context)
         if context is None:
             return
-        for kind in ("slurp", "orger"):
+        for kind in SOURCE_KINDS:
             for source in registry(kind).values():
                 check_section(context.config, source.section, source.settings)
 

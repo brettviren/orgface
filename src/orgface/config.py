@@ -607,7 +607,7 @@ def _embed_table(contents: Any, path: Path) -> dict[str, Any]:
 
 
 #: Top-level tables holding one sub-table per source: ``[slurp.github]``.
-SOURCE_KINDS = ("slurp", "orger")
+SOURCE_KINDS = ("slurp", "convert", "orger")
 
 #: Where :func:`_from_file` keeps the source tables among the setting values.
 SOURCE_TABLES = "source_tables"

@@ -9,7 +9,7 @@ See :mod:`.core` and :mod:`.selection`.
 """
 
 from .. import Source
-from . import cli, core
+from . import cli, convert, core
 
 SLURP = Source(
     kind="slurp",
@@ -29,4 +29,14 @@ ORGER = Source(
     extra="indico",
 )
 
-__all__ = ["ORGER", "SLURP"]
+CONVERT = Source(
+    kind="convert",
+    name="indico",
+    summary="The text of the files downloaded from Indico sites, as org files",
+    command=cli.convert,
+    settings=convert.CONVERT_SETTINGS,
+    requires=("orger", "my"),
+    extra="indico",
+)
+
+__all__ = ["CONVERT", "ORGER", "SLURP"]

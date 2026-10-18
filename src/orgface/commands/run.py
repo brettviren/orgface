@@ -49,17 +49,17 @@ def run(
     timeout: str | None,
     deadline: str | None,
 ) -> None:
-    """Run the `slurp` and `orger` nodes of the config file, in order.
+    """Run the `slurp`, `convert` and `orger` nodes of the config file, in order.
 
-    A node is one half of a source, named `slurp.github` or
+    A node is one part of a source, named `slurp.github` or
     `orger.github`.  Each NODE is run with everything it needs, so
     `orger.github` fetches first.  A NODE that is a bare source name,
-    `github`, is both its halves.  The `[run]` table of the config file
+    `github`, is all its parts.  The `[run]` table of the config file
     says which nodes there are and what each needs:
 
     \b
         [run]
-        sources = ["github"]            # slurp.github -> orger.github
+        sources = ["github"]            # slurp.github -> [convert.github ->] orger.github
         parallel = 4
         timeout = "30m"                 # per node
         deadline = "2h"                 # the whole run

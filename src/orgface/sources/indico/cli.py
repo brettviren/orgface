@@ -15,6 +15,7 @@ from ...cli import pass_context
 from ...commands import HELP
 from ...config import ConfigError, resolve_section
 from ..mirror import mirror_command
+from . import convert as converting
 from . import core
 from .selection import DETAILS, MATERIALS, View, parse_views
 
@@ -119,15 +120,72 @@ orger = mirror_command(
     settings=core.ORGER_SETTINGS,
     render=core.render,
     error=core.IndicoSourceError,
-    default_output="indico.org",
-    help="""Make an org file of what was kept from Indico sites.
+    default_output="indico",
+    directory=True,
+    options=(
+        click.Option(
+            ["--horizon"], type=click.IntRange(min=1), metavar="DAYS",
+            help="How many days ahead the agenda files look. Default: the configured horizon, else 60.",
+        ),
+    ),
+    help="""Make a directory of org files of what was kept from Indico sites.
 
     Reads the journal that `slurp indico` wrote, through HPI, so HPI's own
-    config must point at the same directory.  The file has a heading for each
-    site, and below it the categories, the events with their agendas, and
-    the files attached.  Every entry has an ID and a CUSTOM_ID that come from
-    the site's own numbers, so they do not change as more is slurped.  It is
-    regenerated whole every time and is made read-only, because edits would
-    be lost.
+    config must point at the same directory.  In the directory:
+
+    \b
+      agenda/favorites.org     events coming up in the categories you favorited
+      agenda/managing.org      the same for those you manage
+      presentations/SITE/      the site's pages: its categories, and each event
+                               (with its talks and files) that has an agenda
+
+    The agenda files are for org-agenda.  Paths depend only on the numbers
+    the site gives, so they do not change as more is slurped, and nothing is
+    ever deleted.  Every entry has an ID and a CUSTOM_ID.  Files are read-only
+    and are written only when their text changes.
     """,
 )
+
+
+@click.command("indico", context_settings=HELP)
+@click.option(
+    "--to", "output", type=click.Path(file_okay=False, path_type=Path),
+    help="The directory of org files to put the text in. Default: [convert.indico] output, else that of `orger indico`.",
+)
+@click.option("--types", help="Convert only these kinds of file, by extension, separated by commas.")
+@click.option("--again", is_flag=True, help="Convert files that have been converted before too.")
+@click.option("-n", "--plan", is_flag=True, help="Say what would be converted, and convert nothing.")
+@pass_context
+def convert(ctx, output, types, again, plan) -> None:
+    """Make org files of the text of the files `slurp indico` downloaded.
+
+    For each downloaded file of a kind that has text -- PDF, slides, Word and
+    OpenDocument files, spreadsheets, plain text -- writes an org file beside the page of
+    its event in the directory `orger indico` makes, with the text in it and links to
+    the talk, the event and the site.  Each is its own document, so that
+    `orgface store add` can index it and a search lands in the slides it found.
+
+    A file already converted (the site's checksum is in the text) is left alone;
+    --again does them all.  Files that cannot be converted are said so and tried
+    again the next time.  Nothing is fetched.
+    """
+    settings = resolve_section(
+        ctx.config, "convert.indico", converting.CONVERT_SETTINGS, {"output": output, "types": types}
+    )
+    try:
+        target = settings["output"]
+        if target is None:
+            target = resolve_section(ctx.config, "orger.indico", core.ORGER_SETTINGS)["output"] or Path("indico")
+        found = converting.run(
+            output=target, types=settings["types"], max_size=settings["max_size"],
+            max_text=settings["max_text"], timeout=settings["timeout"], hpi_config=settings["hpi_config"],
+            again=again, dry_run=plan, progress=lambda message: log.info("%s", message),
+        )
+    except converting.IndicoConvertError as exc:
+        raise click.ClickException(str(exc)) from exc
+    log.info("%s", found.summary())
+    for failure in found.failed:
+        click.echo(f"failed: {failure}", err=True)
+    click.echo(target)
+    if found.failed:
+        raise click.ClickException(f"{len(found.failed)} files could not be converted")

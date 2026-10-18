@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import Any
 
 from ... import dumps, hpi, passstore
-from ...config import ConfigError, parse_int, parse_path
+from ...config import ConfigError, parse_count, parse_int, parse_path
 from .. import setting
 from .client import Client, IndicoError
 from .selection import Instance, View, parse_instances, parse_views, when
@@ -94,7 +94,13 @@ SLURP_SETTINGS = (
     ),
 )
 
-ORGER_SETTINGS = hpi.orger_settings("indico", "indico.org")
+ORGER_SETTINGS = (
+    *hpi.orger_settings("indico", "indico"),
+    setting(
+        "orger", "indico", "horizon", 60, parse_count,
+        "How many days ahead the agenda files look for events.",
+    ),
+)
 
 
 # -- configuration --------------------------------------------------------------
@@ -422,7 +428,9 @@ def span(view: View, today: date, last: datetime | None) -> tuple[date | None, d
         raise IndicoSourceError(f"view {view.name}: {exc}") from exc
 
 
-def resolve_categories(client: Client, view: View, progress: Callable[[str], None] = lambda message: None) -> tuple[int, ...]:
+def resolve_categories(
+    client: Client, view: View, progress: Callable[[str], None] = lambda message: None
+) -> tuple[tuple[int, ...], dict[str, dict[int, str]]]:
     """The categories a run of the view looks in, on this site.
 
     The view's own, and the user's favorites and managed categories if it asks
@@ -431,8 +439,11 @@ def resolve_categories(client: Client, view: View, progress: Callable[[str], Non
     is the root category; one that asks for favorites and has none looks nowhere.
 
     A category inside another is left out, since listing the outer lists it too.
+    Also returned are the favorite and managed categories looked up, by title, to
+    be kept in the journal: ``{"favorites": {5: "Title"}, "managing": {...}}``.
     """
     found: dict[int, str] = {number: "" for number in view.categories}
+    looked_up: dict[str, dict[int, str]] = {}
     if view.favorites or view.managing:
         try:
             dashboard = client.dashboard()
@@ -440,18 +451,20 @@ def resolve_categories(client: Client, view: View, progress: Callable[[str], Non
                 favorites = dashboard.favorite_categories()
                 progress(f"{len(favorites)} favorite categories: {_names(favorites)}")
                 found.update(favorites)
+                looked_up["favorites"] = favorites
             if view.managing:
                 managed = dashboard.managed_categories()
                 progress(f"{len(managed)} managed categories: {_names(managed)}")
                 found.update(managed)
+                looked_up["managing"] = managed
             client.requests += dashboard.requests
         except IndicoError as exc:
             raise IndicoSourceError(str(exc)) from exc
         if not found and not view.events:
             log.warning("view %s: there are no favorite or managed categories to look in", view.name)
     elif not view.scoped:
-        return (0,)
-    return _outermost(client, list(found))
+        return (0,), looked_up
+    return _outermost(client, list(found)), looked_up
 
 
 def _names(categories: dict[int, str]) -> str:
@@ -779,7 +792,7 @@ def run_view(
                 user = client.who()
             except IndicoError as exc:
                 log.warning("%s: who am I? %s", instance.name, exc)
-        categories = resolve_categories(client, view, progress)
+        categories, dashboard = resolve_categories(client, view, progress)
         known = read_journal(journal, instance.name, identity) if view.settle is not None else None
         got = collect(client, view, identity, categories, since, until, progress, known)
         events, paths = got.events, got.paths
@@ -809,6 +822,7 @@ def run_view(
         "identity": identity.as_dict(),
         "user": user,
         "categories": paths,
+        "dashboard": {which: {str(n): title for n, title in found.items()} for which, found in dashboard.items()},
         "events": events,
         "files": files,
         **({"scanned": got.scanned} if view.mine else {}),
@@ -903,15 +917,17 @@ def render(
     pandoc: bool,
     timestamps: str,
     hpi_config: Path | None,
+    horizon: int = 60,
 ) -> Path | None:
-    """Write the org file, as ``python -m orger.modules.indico`` does.
+    """Write the directory of org files, as ``python -m orger.modules.indico`` does.
 
-    Returns the file written, or None if it went to the standard output.
+    Returns the directory written, or None if it went to the standard output.
     """
     try:
         return hpi.render_mirror(
-            "indico", "Indico", to=to, stdout=stdout, pandoc=pandoc,
-            timestamps=timestamps, hpi_config=hpi_config, default_output="indico.org",
+            "indico", "IndicoTree", to=to, stdout=stdout, pandoc=pandoc,
+            timestamps=timestamps, hpi_config=hpi_config, default_output="indico",
+            arguments={"horizon": horizon},
         )
     except hpi.OrgerError as exc:
         raise IndicoSourceError(str(exc)) from exc

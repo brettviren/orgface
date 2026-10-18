@@ -131,6 +131,7 @@ def main(
 def _register() -> None:
     from .commands import (
         commit,
+        convert,
         daemon,
         log,
         note,
@@ -157,6 +158,7 @@ def _register() -> None:
     main.add_command(serve.serve)
     main.add_command(serve.mcp)
     main.add_command(slurp.slurp)
+    main.add_command(convert.convert)
     main.add_command(orger.orger)
     main.add_command(run.run)
 

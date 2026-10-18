@@ -231,8 +231,36 @@ if __name__ == '__main__':
   orger.
 - Do not parse JSON here.  If orger needs something HPI does not offer, add
   it to HPI.
+- One file does not suit every source.  When the data is big, or its parts
+  want linking to, searching and synchronising one by one, use orger's `Tree`
+  (`orger/tree.py`, which the indico module is the example of): `get_files()`
+  yields `(path, header lines, nodes)`, and the output is a directory whose files are
+  written only if their text changed, read-only, never deleted.  Make the paths
+  stationary: built from the service's own numbers, not from titles or from where
+  something sits in a hierarchy that can be edited; say the hierarchy in index
+  pages instead.  Give each entry one ID in one file only (`org-id` cannot
+  cope with a duplicate), including the items of agenda files, which are not the
+  event pages' IDs.  Put anything large (raw downloads) outside the directory;
+  `:ATTACH_DIR:` with `~` in the path and `attachment:` links let org-attach
+  open files that are not synchronised.
 - Check it two ways: `python -m orger.modules.NAME --stdout`, and the module's
   own `make_test` if it has one.
+
+### A `convert` part
+
+If a slurp keeps files that are not text, a `convert` part makes org files of
+their text between the slurp and the orger (`orgface.sources.indico.convert` is
+the example; `orgface convert NAME`, `[convert.NAME]`, `CONVERT = Source(kind="convert", ...)`).
+`org run` runs a name's parts in the order slurp, convert, orger.  Rules that came
+from it: the layout functions that say where a text goes live in the orger module
+and are imported by the convert, never copied; the text is one org document per file,
+in an example block with the lines org would take for structure comma-protected;
+store the source file's checksum in a property and skip a file whose checksum is
+unchanged; a file with no text gets a document saying so (so it is not retried),
+one that fails is reported and left for the next run, and the command fails at
+the end; read zip-based formats with the standard library but never unpack more
+than a limit; run tools with a timeout; the convert reads the user's data through
+HPI like the orger does.
 
 ## Step 4: the orgface source (`src/orgface/sources/NAME/`)
 

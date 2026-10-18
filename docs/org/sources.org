@@ -7,8 +7,8 @@
 #+source: src/orgface/sources/__init__.py
 #+source: src/orgface/commands/sourcegroup.py
 
-A /source/ is somewhere data comes from, such as GitHub. It can have two
-halves, which are separate commands because they have separate jobs:
+A /source/ is somewhere data comes from, such as GitHub. It can have up to three
+parts, which are separate commands because they have separate jobs:
 
 - [[file:command-slurp.org][=slurp=]] fetches from the outside world and keeps what it got, in the
   exporter's own form, typically dated JSON files. It is the only step
@@ -17,6 +17,9 @@ halves, which are separate commands because they have separate jobs:
   is usually what a slurp kept, but it can be something that needs no
   slurping, such as a shell history, so a source may have an =orger= half
   and no =slurp= half.
+- [[file:command-convert.org][=convert=]], between the two, makes text of the files a slurp kept that are
+  not text, such as slides, as org files that [[file:command-store.org][=org store add=]] can index. Few
+  sources have one; =indico= does.
 
 #+begin_src sh
 org slurp --list          # every slurp source, and whether it is installed
@@ -53,7 +56,7 @@ then marked =missing= on a computer without orger and HPI.
 
 * Configuring a source
 
-Each source has its own table, =[slurp.NAME]= or =[orger.NAME]=. The layers
+Each source has its own table, =[slurp.NAME]=, =[convert.NAME]= or =[orger.NAME]=. The layers
 are those of the [[file:configuration.org][rest of the configuration]], and every setting has an
 environment variable named =ORGFACE_KIND_NAME_KEY=, such as
 =ORGFACE_SLURP_GITHUB_TOKEN=.

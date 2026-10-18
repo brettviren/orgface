@@ -95,15 +95,14 @@ timestamps  = "inactive"
 * indico
 
 Needs the =indico= extra, which is orger and HPI, and the =my.indico= and
-=orger.modules.indico= of the forks. One file holds every site that was
-slurped: a heading for each, the categories below it as a tree, the events
-in each category newest first, and in each event its talks with speakers and
-files. Events and talks you take part in are tagged =mine=. Downloaded files
-are linked with =file:=.
-
-Every entry has an =ID= and a =CUSTOM_ID= made from the site's own numbers
-(=indico_fnal_e8406=, a talk =indico_fnal_e8406_c107311=), so they stay the
-same however the slurped views change. See [[file:indico.org][Indico]] for the scheme.
+=orger.modules.indico= of the forks. The output is a /directory/ (=--to DIR=):
+agenda files for org-agenda of what is coming up in the categories you favorited
+and manage, and under =presentations/= a page for each site, category and event
+that has an agenda, with its talks, speakers and files. Paths depend only on the
+numbers the site gives, files are read-only and written only when they change,
+and nothing is deleted. Every entry has an =ID= and a =CUSTOM_ID=
+(=indico_fnal_e8406=, a talk =indico_fnal_e8406_c107311=). See [[file:indico.org][Indico]] for the
+layout, the links to downloaded files, and the schemes.
 
 #+begin_src python
 # ~/.config/my/my/config/__init__.py
@@ -113,8 +112,9 @@ class indico:
 
 #+begin_src conf-toml
 [orger.indico]
-output      = "~/org/indico.org"   # default: indico.org in the current directory
-pandoc      = true                 # converts the HTML of descriptions; slow for a lot
+output      = "~/org/orger/indico"   # a directory; default: indico in the current directory
+horizon     = 60                     # days ahead the agenda files look
+pandoc      = true                   # converts the HTML of descriptions; slow for a lot
 timestamps  = "inactive"
 # hpi_config = "~/.config/my"
 #+end_src

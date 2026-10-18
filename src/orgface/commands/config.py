@@ -10,6 +10,7 @@ import click
 from .. import cache, xdgpaths
 from ..cli import Context, pass_context
 from ..config import (
+    SOURCE_KINDS,
     ConfigError,
     host_file,
     host_name,
@@ -52,7 +53,7 @@ def show(ctx: Context, env: bool, secrets: bool) -> None:
         secrets=secrets,
     )
     click.echo(text, nl=False)
-    for kind in ("slurp", "orger"):
+    for kind in SOURCE_KINDS:
         for source in registry(kind).values():
             if not source.settings:
                 continue

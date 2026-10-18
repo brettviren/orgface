@@ -27,6 +27,19 @@ def test_a_source_makes_its_slurp_precede_its_orger():
     }
 
 
+def test_a_source_that_converts_runs_slurp_then_convert_then_orger():
+    available = {*AVAILABLE, "slurp.indico", "convert.indico", "orger.indico", "convert.pdfs", "orger.pdfs"}
+    graph = build({"sources": ["indico", "pdfs"]}, available, 60)
+    assert needs(graph) == {
+        "slurp.indico": set(),
+        "convert.indico": {"slurp.indico"},
+        "orger.indico": {"convert.indico"},
+        "convert.pdfs": set(),  # without a slurp, the convert comes first
+        "orger.pdfs": {"convert.pdfs"},
+    }
+    assert graph.order().index("convert.indico") < graph.order().index("orger.indico")
+
+
 def test_a_source_with_one_half_is_just_that_half():
     graph = build({"sources": ["shell"]}, AVAILABLE, 60)
     assert needs(graph) == {"orger.shell": set()}

@@ -17,6 +17,7 @@ import os
 import sys
 from argparse import Namespace
 from pathlib import Path
+from typing import Any
 
 from . import xdgpaths
 from .config import parse_bool, parse_path, parse_str
@@ -72,6 +73,14 @@ def hpi_config_directory(configured: Path | None) -> Path | None:
     return directory if (directory / "my").is_dir() else None
 
 
+def prepare(hpi_config: Path | None) -> None:
+    """Make HPI's own configuration directory the first place its modules are looked for."""
+    directory = hpi_config_directory(hpi_config)
+    if directory is not None and str(directory) not in sys.path:
+        log.debug("searching %s for HPI modules first", directory)
+        sys.path.insert(0, str(directory))
+
+
 def render_mirror(
     module: str,
     view: str,
@@ -82,24 +91,23 @@ def render_mirror(
     timestamps: str,
     hpi_config: Path | None,
     default_output: str,
+    arguments: dict[str, Any] | None = None,
 ) -> Path | None:
-    """Run the orger ``Mirror`` class ``view`` of module ``orger.modules.MODULE``.
+    """Run the orger ``Mirror`` (or ``Tree``) class ``view`` of module ``orger.modules.MODULE``.
 
-    Returns the file written, or None if it went to the standard output.
+    ``arguments`` are more for the view to find in ``self.args``.  Returns the
+    file or directory written, or None if it went to the standard output.
     """
     if timestamps not in TIMESTAMPS:
         raise OrgerError(f"timestamps: {timestamps!r} is not one of {', '.join(TIMESTAMPS)}")
-    directory = hpi_config_directory(hpi_config)
-    if directory is not None and str(directory) not in sys.path:
-        log.debug("searching %s for HPI modules first", directory)
-        sys.path.insert(0, str(directory))
+    prepare(hpi_config)
 
     try:
         mirror = getattr(importlib.import_module(f"orger.modules.{module}"), view)
     except (ImportError, AttributeError) as exc:
         raise OrgerError(f"orger.modules.{module}.{view}: {exc}") from exc
 
-    instance = mirror(cmdline_args=Namespace(pandoc=pandoc, timestamps=timestamps))
+    instance = mirror(cmdline_args=Namespace(pandoc=pandoc, timestamps=timestamps, **(arguments or {})))
     instance.main_common()
     target = to or Path(default_output)
     try:

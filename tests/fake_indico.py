@@ -167,6 +167,13 @@ class FakeIndico:
 
     # -- what the site knows
 
+    def path_of(self, category: int) -> list[dict]:
+        """The steps from the root to a category, as the site writes them in ``additionalInfo``."""
+        chain = [category]
+        while self.tree.get(chain[0], 0) != 0:
+            chain.insert(0, self.tree[chain[0]])
+        return [{"id": 0, "name": "Home"}, *({"id": n, "name": f"Category {n}"} for n in chain)]
+
     def below(self, category: int) -> set[int]:
         found = {category}
         grew = True
@@ -305,10 +312,7 @@ class FakeIndico:
                         "results": [e.at(detail) for e in shown],
                         "additionalInfo": {
                             "eventCategories": [
-                                {
-                                    "categoryId": e.category,
-                                    "path": [{"id": 0, "name": "Home"}, {"id": e.category, "name": f"Category {e.category}"}],
-                                }
+                                {"categoryId": e.category, "path": fake.path_of(e.category)}
                                 for e in shown
                             ]
                         },

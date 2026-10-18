@@ -1,0 +1,49 @@
+#+title: org convert
+#+filetags: :command:user:sources:
+#+summary: Make text of what a slurp kept that is not text.
+#+audience: user
+#+status: current
+#+updated: 2026-10-18
+#+source: src/orgface/commands/convert.py
+#+source: src/orgface/sources/indico/convert.py
+
+Some slurps keep files: slides, papers, spreadsheets. They are too many and too
+big to keep with notes, but their /text/ is small, worth searching, and worth
+linking to. A =convert= source turns the files a slurp kept into org files, which
+[[file:command-store.org][=org store add=]] can index. It reads what is already on the computer and fetches
+nothing.
+
+#+begin_src sh
+org convert --list                  # the sources that convert, installed or not
+org convert indico                  # the text of every downloaded file not yet done
+org convert indico -n               # say what would be done
+org convert indico --again          # do them all again
+org convert indico --types pdf      # only PDFs
+#+end_src
+
+In =org run= the =convert= node of a source comes between its =slurp= and its =orger=:
+=sources = ["indico"]= means =slurp.indico=, =convert.indico=, =orger.indico=, in that order.
+Each source is configured in its own =[convert.SOURCE]= table; see [[file:sources.org][Sources]].
+
+* indico
+
+Needs the =indico= extra (orger and HPI) and =pdftotext= for PDFs; =antiword= for
+old Word files; LibreOffice, if the =types= include PPT, XLS or RTF. The text of each
+file goes in an org file beside the page of its event in the directory that [[file:command-orger.org][=org
+orger indico=]] makes. How, and what is in them, is in [[file:indico.org][Indico]].
+
+#+begin_src conf-toml
+[convert.indico]
+# output   = "~/org/orger/indico"   # default: the output of [orger.indico]
+# types    = "pdf,pptx,docx,odp,odt,xlsx,doc,txt,md"
+# max_size = "200MB"
+# max_text = "2MB"
+# timeout  = 120
+# hpi_config = "~/.config/my"
+#+end_src
+
+* Related
+
+- [[file:sources.org][Sources]] :: what a source is, and adding your own.
+- [[file:command-slurp.org][org slurp]] :: where the files come from.
+- [[file:command-orger.org][org orger]] :: the pages that link to the text.
