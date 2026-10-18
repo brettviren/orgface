@@ -25,20 +25,17 @@ use them, so it can be imported to find out whether they are missing.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
 import shutil
-import sys
 import tarfile
 import tempfile
-from argparse import Namespace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ... import passstore, xdgpaths
+from ... import dumps, hpi, passstore
 from ...config import parse_bool, parse_path, parse_str
 from .. import setting
 
@@ -74,41 +71,20 @@ SLURP_SETTINGS = (
 )
 
 #: The styles orger can give timestamps.
-TIMESTAMPS = ("inactive", "active", "plain", "none")
+TIMESTAMPS = hpi.TIMESTAMPS
 
-ORGER_SETTINGS = (
-    setting(
-        "orger", "github", "output", None, parse_path,
-        "The org file to write; 'github.org' in the current directory when unset.",
-    ),
-    setting(
-        "orger", "github", "pandoc", True, parse_bool,
-        "Convert bodies to org with pandoc; nicer, but slow for a lot of text.",
-    ),
-    setting(
-        "orger", "github", "timestamps", "inactive", parse_str,
-        f"Timestamp style, one of: {', '.join(TIMESTAMPS)}.",
-    ),
-    setting(
-        "orger", "github", "hpi_config", None, parse_path,
-        "HPI's config directory, the one holding my/config; $MY_CONFIG or ~/.config/my when unset.",
-    ),
-)
+ORGER_SETTINGS = hpi.orger_settings("github", "github.org")
 
 
 # -- slurp ------------------------------------------------------------------
 
 
-def _default_directory(configured: Path | None, *names: str) -> Path:
-    return configured or xdgpaths.data_dir().joinpath(*names)
-
-
 def recent_directory(settings: dict[str, Any]) -> Path:
-    return _default_directory(settings["recent_directory"], "slurp", "github", "recent")
+    return dumps.data_directory(settings["recent_directory"], "slurp", "github", "recent")
 
 
 def archive_directory(settings: dict[str, Any]) -> Path:
-    return _default_directory(settings["archive_directory"], "slurp", "github", "archive")
+    return dumps.data_directory(settings["archive_directory"], "slurp", "github", "archive")
 
 
 def token(settings: dict[str, Any]) -> str:
@@ -148,28 +124,8 @@ def export_recent(api_token: str, include: tuple[str, ...], traffic: bool) -> An
 
 
 def write_dump(data: Any, directory: Path, today: date | None = None) -> Path:
-    """Keep ``data`` as the dump for ``today``, replacing one from earlier today.
-
-    The file appears all at once, so a reader never meets a half-written
-    dump.  The temporary file is made beside the directory, not in it,
-    because HPI reads every file in the directory.
-    """
-    today = today or date.today()
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / f"ghexport-{today.isoformat()}.json"
-    handle, temporary = tempfile.mkstemp(prefix=f".{directory.name}.", dir=directory.parent)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, indent=1)
-        # mkstemp makes a private file; a dump should be like any other.
-        umask = os.umask(0)
-        os.umask(umask)
-        os.chmod(temporary, 0o666 & ~umask)
-        os.replace(temporary, target)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-    return target
+    """Keep ``data`` as the dump for ``today``; see :func:`orgface.dumps.write_dump`."""
+    return dumps.write_dump(data, directory, "ghexport", today)
 
 
 _TOP_LEVEL_JSON = re.compile(r"^(?:\./)?([^/]+\.json)$")
@@ -222,22 +178,7 @@ def unpack_archive(archive: Path, directory: Path) -> list[str]:
 
 # -- orger ------------------------------------------------------------------
 
-
-def hpi_config_directory(configured: Path | None) -> Path | None:
-    """The directory holding HPI's ``my/config``, if there is one.
-
-    HPI looks for it in ``$MY_CONFIG``, else ``~/.config/my``.  Modules of
-    the ``my`` package found there, such as a replacement for
-    ``my.github.all``, take precedence over HPI's own only when that
-    directory is searched first, which HPI itself does too late.
-    """
-    if configured is not None:
-        directory = configured
-    elif os.environ.get("MY_CONFIG"):
-        directory = Path(os.environ["MY_CONFIG"]).expanduser()
-    else:
-        directory = xdgpaths.config_home() / "my"
-    return directory if (directory / "my").is_dir() else None
+hpi_config_directory = hpi.hpi_config_directory
 
 
 def render(
@@ -252,17 +193,10 @@ def render(
 
     Returns the file written, or None if it went to the standard output.
     """
-    if timestamps not in TIMESTAMPS:
-        raise GithubError(f"timestamps: {timestamps!r} is not one of {', '.join(TIMESTAMPS)}")
-    directory = hpi_config_directory(hpi_config)
-    if directory is not None and str(directory) not in sys.path:
-        log.debug("searching %s for HPI modules first", directory)
-        sys.path.insert(0, str(directory))
-
-    from orger.modules.github import Github
-
-    view = Github(cmdline_args=Namespace(pandoc=pandoc, timestamps=timestamps))
-    view.main_common()
-    target = to or Path("github.org")
-    view._run(to=target, stdout=stdout)
-    return None if stdout else target
+    try:
+        return hpi.render_mirror(
+            "github", "Github", to=to, stdout=stdout, pandoc=pandoc,
+            timestamps=timestamps, hpi_config=hpi_config, default_output="github.org",
+        )
+    except hpi.OrgerError as exc:
+        raise GithubError(str(exc)) from exc

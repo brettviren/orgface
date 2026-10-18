@@ -12,6 +12,7 @@ import click
 from ...cli import pass_context
 from ...commands import HELP
 from ...config import resolve_section
+from ..mirror import mirror_command
 from . import core
 
 
@@ -99,37 +100,16 @@ def archive(ctx, archive, archive_directory) -> None:
     click.echo(f"kept {len(names)} files in {directory}")
 
 
-@click.command("github", context_settings=HELP)
-@click.option(
-    "--to", "output", type=click.Path(dir_okay=False, path_type=Path),
-    help="The org file to write. Default: the configured output, else github.org.",
-)
-@click.option("--stdout", is_flag=True, help="Print the org text instead of writing a file.")
-@click.option(
-    "--pandoc/--no-pandoc", default=None,
-    help="Convert bodies to org with pandoc; slow for a lot of text.",
-)
-@click.option(
-    "--timestamps", type=click.Choice(core.TIMESTAMPS), help="The style of timestamps."
-)
-@pass_context
-def orger(ctx, output, stdout, pandoc, timestamps) -> None:
-    """Make an org file of GitHub activity.
+orger = mirror_command(
+    "github",
+    settings=core.ORGER_SETTINGS,
+    render=core.render,
+    error=core.GithubError,
+    default_output="github.org",
+    help="""Make an org file of GitHub activity.
 
     Reads what `slurp github` kept, through HPI, so HPI's own config must
     point at the same directories.  The file is regenerated whole every
     time and is made read-only, because edits would be lost.
-    """
-    settings = resolve_section(
-        ctx.config, "orger.github", core.ORGER_SETTINGS,
-        {"output": output, "pandoc": pandoc, "timestamps": timestamps},
-    )
-    try:
-        written = core.render(
-            to=settings["output"], stdout=stdout, pandoc=settings["pandoc"],
-            timestamps=settings["timestamps"], hpi_config=settings["hpi_config"],
-        )
-    except core.GithubError as exc:
-        raise click.ClickException(str(exc)) from exc
-    if written is not None:
-        click.echo(written)
+    """,
+)
