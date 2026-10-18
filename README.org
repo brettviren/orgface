@@ -271,6 +271,50 @@ org orger github --to github.org
 Sources can also be provided by other packages; see the wiki's
 [[file:docs/org/sources.org][Sources]] page.
 
+** org run
+
+Runs =slurp= and =orger= jobs as a graph, for cron. A /node/ is one half of
+a source, =slurp.github= or =orger.github=. The =[run]= table of the config
+file says which nodes there are and which must finish before which.
+
+#+begin_src toml
+[run]
+sources  = ["github", "mail"]   # slurp.X -> orger.X for each
+parallel = 4                    # nodes at once
+timeout  = "30m"                # longest one node may take
+deadline = "2h"                 # longest the whole run may take
+
+[run.node."slurp.github"]
+args    = ["recent"]            # runs `slurp github recent`
+timeout = "10m"
+
+[run.node."orger.mail"]
+needs = ["slurp.github"]        # any other edge, between any two nodes
+#+end_src
+
+#+begin_src sh
+org run --all                   # every node
+org run orger.github            # a node, and what it needs
+org run mail                    # a source name is both of its halves
+org run --all -n                # show the order and commands; run nothing
+org run --status                # how the last run went
+#+end_src
+
+#+begin_src crontab
+*/30 * * * * orgface run --all
+#+end_src
+
+A node starts only when every node it needs has succeeded. If one fails,
+or is killed for taking too long, what needs it is skipped and the rest
+carries on. Each node is a subprocess in its own process group, so a
+timeout stops the exporter's children as well; it is asked to stop, then
+made to after five seconds. Only one run goes at a time, by a =flock= the
+system drops however the holder ends: a second run exits with status 75
+and starts nothing. Nothing is printed unless a node failed, so cron mails
+only when something needs looking at. Each node's output is kept in
+=$XDG_STATE_HOME/orgface/run/logs/=, and the record of the last run in
+=last-run.json= beside it.
+
 ** org store
 
 The store keeps org documents in a canonical, schema-validated JSON form

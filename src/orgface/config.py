@@ -274,6 +274,33 @@ SETTINGS: tuple[Setting, ...] = (
         parse_path,
         "Org file directory for the 'orgfs' store; defaults under XDG state.",
     ),
+    Setting(
+        "run_parallel",
+        "run",
+        "parallel",
+        "ORGFACE_RUN_PARALLEL",
+        4,
+        parse_count,
+        "Nodes of a 'run' that may execute at once.",
+    ),
+    Setting(
+        "run_timeout",
+        "run",
+        "timeout",
+        "ORGFACE_RUN_TIMEOUT",
+        "30m",
+        parse_duration,
+        "How long one node of a 'run' may take before it is killed; 'never' disables it.",
+    ),
+    Setting(
+        "run_deadline",
+        "run",
+        "deadline",
+        "ORGFACE_RUN_DEADLINE",
+        "never",
+        parse_duration,
+        "How long a whole 'run' may take before everything still going is killed.",
+    ),
 )
 
 _BY_NAME = {setting.name: setting for setting in SETTINGS}
@@ -400,12 +427,18 @@ class Config:
     store_backend: str = "sqlite"
     store_database: Path | None = None
     store_directory: Path | None = None
+    run_parallel: int = 4
+    run_timeout: int | None = 1800
+    run_deadline: int | None = None
     embed: tuple[EmbedService, ...] = (EmbedService(),)  # in the order to try
     sources: tuple[Path, ...] = ()  # config files actually loaded, in order
     #: Raw ``[slurp.NAME]`` and ``[orger.NAME]`` tables keyed by "slurp.NAME".
     #: A source declares its own settings, so these are only checked and
     #: coerced when the source is used; see :func:`resolve_section`.
     source_tables: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    #: The raw ``sources`` and ``node`` keys of ``[run]``, the part that is
+    #: a graph rather than a setting; see :mod:`orgface.jobs.plan`.
+    run_table: Mapping[str, Any] = field(default_factory=dict)
 
     def values(self) -> dict[str, Any]:
         """Return every setting's resolved value, keyed by setting name.
@@ -546,6 +579,12 @@ SOURCE_KINDS = ("slurp", "orger")
 #: Where :func:`_from_file` keeps the source tables among the setting values.
 SOURCE_TABLES = "source_tables"
 
+#: The keys of ``[run]`` that describe a graph; the rest are plain settings.
+RUN_KEYS = ("sources", "node")
+
+#: Where :func:`_from_file` keeps those keys among the setting values.
+RUN_TABLE = "run_table"
+
 
 def _source_tables(kind: str, contents: Any, path: Path) -> dict[str, dict[str, Any]]:
     """The tables of one kind, keyed by their dotted name."""
@@ -577,6 +616,9 @@ def _from_file(data: dict[str, Any], path: Path) -> dict[str, Any]:
                 **_source_tables(section, contents, path),
             }
             continue
+        if section == "run" and isinstance(contents, dict):
+            values[RUN_TABLE] = {k: v for k, v in contents.items() if k in RUN_KEYS}
+            contents = {k: v for k, v in contents.items() if k not in RUN_KEYS}
         if section == EMBED:
             tables = contents if isinstance(contents, list) else [contents]
             values[EMBED] = [_embed_table(table, path) for table in tables]
@@ -669,12 +711,14 @@ def load(
     raw: dict[str, Any] = {}
     raw.update(_from_environ(dict(environ)))
     source_tables: dict[str, dict[str, Any]] = {}
+    run_table: dict[str, Any] = {}
     for source in sources:
         values = read_file(source)
         # Unlike the rest, a source's table merges key by key across the
         # files, so a host file can change one value and inherit the rest.
         for name, table in values.pop(SOURCE_TABLES, {}).items():
             source_tables.setdefault(name, {}).update(table)
+        _merge_run(run_table, values.pop(RUN_TABLE, {}))
         raw.update(values)
     if overrides:
         raw.update({k: v for k, v in overrides.items() if v is not None})
@@ -705,7 +749,26 @@ def load(
         embed=embed,
         sources=sources,
         source_tables=source_tables,
+        run_table=run_table,
     )
+
+
+def _merge_run(into: dict[str, Any], table: Mapping[str, Any]) -> None:
+    """Fold one file's graph into what earlier files said.
+
+    The list of sources is replaced, as the embedding services are.  The
+    nodes merge key by key, like a source's table, so a host file can
+    change one node's timeout and inherit the rest.
+    """
+    for key, value in table.items():
+        if key == "node" and isinstance(value, dict) and isinstance(into.get(key), dict):
+            for name, node in value.items():
+                if isinstance(node, dict) and isinstance(into[key].get(name), dict):
+                    into[key][name] = {**into[key][name], **node}
+                else:
+                    into[key][name] = node
+        else:
+            into[key] = value
 
 
 def check_section(config: Config, section: str, settings: tuple[Setting, ...]) -> None:

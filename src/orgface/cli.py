@@ -28,8 +28,10 @@ CONTEXT_SETTINGS = {
 class Context:
     """Shared state handed to every subcommand."""
 
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: Config, config_path: Path | None = None) -> None:
         self.config = config
+        #: The file named with ``-c``, for commands that run orgface again.
+        self.config_path = config_path
 
 
 pass_context = click.make_pass_decorator(Context)
@@ -114,7 +116,7 @@ def main(
         "configuration from %s",
         ", ".join(str(source) for source in config.sources) or "defaults only",
     )
-    ctx.obj = Context(config)
+    ctx.obj = Context(config, config_path)
 
 
 def _register() -> None:
@@ -125,6 +127,7 @@ def _register() -> None:
         note,
         orger,
         render,
+        run,
         search,
         serve,
         slurp,
@@ -146,6 +149,7 @@ def _register() -> None:
     main.add_command(serve.mcp)
     main.add_command(slurp.slurp)
     main.add_command(orger.orger)
+    main.add_command(run.run)
 
 
 _register()

@@ -326,3 +326,53 @@ class TestEmbedServices:
         path.write_text("", encoding="utf-8")
         assert not init_file(path)
         assert path.read_text(encoding="utf-8") == ""
+
+
+class TestRunTable:
+    """``[run]``: plain settings, and the graph kept raw for the jobs package."""
+
+    def write(self, tmp_path, text, name="config.toml"):
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_the_settings_have_defaults(self):
+        config = load(environ={})
+        assert (config.run_parallel, config.run_timeout, config.run_deadline) == (4, 1800, None)
+        assert dict(config.run_table) == {}
+
+    def test_the_settings_come_from_the_file_and_the_graph_is_left_raw(self, tmp_path):
+        path = self.write(tmp_path, '[run]\nparallel = 2\nsources = ["github"]\n[run.node."slurp.github"]\nargs = ["recent"]\n')
+        config = load(path=path, environ={})
+        assert config.run_parallel == 2
+        assert config.run_table == {"sources": ["github"], "node": {"slurp.github": {"args": ["recent"]}}}
+
+    def test_the_environment_is_under_the_file(self, tmp_path):
+        path = self.write(tmp_path, "[run]\ntimeout = '5m'\n")
+        env = {"ORGFACE_RUN_PARALLEL": "7", "ORGFACE_RUN_TIMEOUT": "1h"}
+        config = load(path=path, environ=env)
+        assert (config.run_parallel, config.run_timeout) == (7, 300)
+
+    def test_a_misspelt_key_is_still_an_error(self, tmp_path):
+        path = self.write(tmp_path, "[run]\nparalel = 2\n")
+        with pytest.raises(ConfigError, match="unknown key run.paralel"):
+            load(path=path, environ={})
+
+    def test_a_host_file_changes_one_node_and_inherits_the_rest(self, tmp_path):
+        base = self.write(
+            tmp_path,
+            '[run]\nsources = ["github"]\n[run.node."slurp.github"]\nargs = ["recent"]\ntimeout = "5m"\n',
+        )
+        self.write(
+            tmp_path,
+            '[run.node."slurp.github"]\ntimeout = "1m"\n[run.node."orger.github"]\ntimeout = "2m"\n',
+            name="here.toml",
+        )
+        config = load(path=base, environ={"ORGFACE_HOST": "here"})
+        assert config.run_table == {
+            "sources": ["github"],
+            "node": {
+                "slurp.github": {"args": ["recent"], "timeout": "1m"},
+                "orger.github": {"timeout": "2m"},
+            },
+        }
