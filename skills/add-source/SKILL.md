@@ -183,6 +183,17 @@ if __name__ == '__main__':
   that really is Markdown; plain text goes in as is.
 - Put identifiers (DOI, arXiv id, record number) in `properties`, not the
   heading; put categories in `tags` (orger sanitises them).
+- Make entries linkable from other org files: give each an `ID` and a
+  `CUSTOM_ID` property.  The `ID` must be **stable**: derive it with
+  `uuid.uuid5(NAMESPACE_URL, <what the entry is, e.g. its URL>)`, never a
+  random uuid, or every regeneration breaks the links.  `CUSTOM_ID` should
+  be readable (a citation key, a sanitised name), unique in the file (hand
+  them out from one registry that suffixes clashes), and made of letters,
+  digits, `_`, `.`, `-` so `[[#id]]` works.  Cross-reference within the file
+  with `[[#custom-id][title]]`.  Test that ids are unique, links all
+  resolve, and two runs give identical output.  Which records belong
+  together (papers of an experiment) is data and comes from HPI, not from
+  orger.
 - Do not parse JSON here.  If orger needs something HPI does not offer, add
   it to HPI.
 - Check it two ways: `python -m orger.modules.NAME --stdout`, and the module's

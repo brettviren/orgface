@@ -62,6 +62,16 @@ seminars and the students. A paper is dated with InspireHEP's earliest
 date; when that is only a year or a month the first day is used. Identifiers
 are properties: =ARXIV=, =DOI=, =INSPIRE_RECID=, =TEXKEY=, =CITATIONS=.
 
+Entries can be linked to from other org files. Each has an =ID= that is
+the same every time the file is made, because it is derived from what the
+entry is. Publications, experiments, seminars, students and the author
+also have a =CUSTOM_ID=: a publication's is its TEXKEY with =:= made
+=_= (=[[#MicroBooNE_2022his]]=), an experiment's is its name made safe
+(=MINOS+= becomes =MINOSplus=), and a clash gets =_2=, =_3=. Under each
+experiment is a list of the author's papers in it, newest first, each
+linking to its entry under Publications. For =org-id= to find the =ID=s the
+file must be in =org-id-extra-files=; =[[#...]]= links need no setup.
+
 HPI's configuration must say where [[file:command-slurp.org][=org slurp inspirehep=]] put the dumps:
 
 #+begin_src python

@@ -165,6 +165,7 @@ def paper(recid: int, title: str, date: str, **metadata) -> dict:
         recid,
         {
             "titles": [{"title": title}],
+            "texkeys": [f"Doe:{recid}abc"],
             "earliest_date": date,
             "document_type": ["article"],
             "citation_count": 10,
@@ -209,7 +210,7 @@ def author_world(page: int = 2) -> FakeInspire:
         "literature": {
             1: paper(1, "First", "2020-05-06", collaborations=[{"value": "ExpOne", "record": ref("experiments", EXPERIMENT)}]),
             2: paper(2, "Second", "2021-02", collaborations=[{"value": "Other"}], accelerator_experiments=[{"legacy_name": "EXP-2", "record": ref("experiments", OTHER_EXPERIMENT)}]),
-            3: paper(3, "Third", "2022"),
+            3: paper(3, "Third", "2022", texkeys=[]),
         },
         "experiments": {
             EXPERIMENT: hit(EXPERIMENT, {"legacy_name": "EXP-1", "long_name": "Experiment One", "collaboration": {"value": "ExpOne"}}),

@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
+import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -327,6 +329,52 @@ class TestOrgerInspirehep:
         assert result.returncode == 1
         assert "no/such/dir/out.org" in result.stderr
         assert "Traceback" not in result.stderr
+
+    @staticmethod
+    def entry(text, heading):
+        """The lines of the entry whose heading contains ``heading``, up to the next heading."""
+        lines = text.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("*") and heading in line)
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("*")), len(lines))
+        return "\n".join(lines[start:end])
+
+    def test_entries_have_ids_to_link_to(self, tmp_path, account):
+        text = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout").stdout
+        ids = re.findall(r"^:ID: (\S+)$", text, re.MULTILINE)
+        custom = re.findall(r"^:CUSTOM_ID: (\S+)$", text, re.MULTILINE)
+        assert len(ids) == len(set(ids)) > 5
+        assert len(custom) == len(set(custom))
+        for identifier in ids:
+            assert uuid.UUID(identifier)
+
+    def test_a_publication_is_named_by_its_texkey(self, tmp_path, account):
+        text = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout").stdout
+        assert ":CUSTOM_ID: Doe_1abc" in self.entry(text, "First")
+        assert ":TEXKEY: Doe:1abc" in self.entry(text, "First")
+        assert ":CUSTOM_ID: inspire_3" in self.entry(text, "Third")  # no texkey
+
+    def test_an_experiment_is_named_by_its_sanitized_name(self, tmp_path, account):
+        text = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout").stdout
+        assert ":CUSTOM_ID: ExpOne" in self.entry(text, "Experiment One")
+
+    def test_an_experiment_lists_its_papers_as_links_to_their_entries(self, tmp_path, account):
+        text = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout").stdout
+        listed = self.entry(text, "Experiment One")
+        assert "Papers:" in listed
+        assert re.search(r"^ - \[2020-05-06 \w+\] \[\[#Doe_1abc\]\[First\]\]$", listed, re.MULTILINE)
+        assert "Second" not in listed  # signed with another collaboration
+
+    def test_every_internal_link_finds_its_entry(self, tmp_path, account):
+        text = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout").stdout
+        targets = set(re.findall(r"^:CUSTOM_ID: (\S+)$", text, re.MULTILINE))
+        links = re.findall(r"\[\[#([^\]]+)\]", text)
+        assert links
+        assert set(links) <= targets
+
+    def test_the_ids_are_the_same_every_time_the_file_is_made(self, tmp_path, account):
+        first = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout").stdout
+        second = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout").stdout
+        assert first == second
 
     def test_can_print_instead(self, tmp_path, account):
         result = self.orgface(tmp_path, "orger", "inspirehep", "--no-pandoc", "--stdout")
