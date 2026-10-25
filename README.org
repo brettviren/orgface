@@ -276,6 +276,24 @@ org orger indico --to indico            # a directory: agenda files, pages of ev
 Sources can also be provided by other packages; see the wiki's
 [[file:docs/org/sources.org][Sources]] page.
 
+** org convert
+
+Converts files to and from org. The first of these that applies does it:
+orgface itself (man pages and roff source to org, in the form =ox-man=
+exports), Emacs's own exporters (html, latex, pdf, markdown with =ox-gfm=,
+and man, roff, troff and nroff with =ox-man=), then pandoc. The options are
+pandoc's, =-f/-r=, =-t/-w= and =-o=; formats not named come from the file
+names. If a source's name is the first word after =convert=, it is that
+source's =convert= node, described above.
+
+#+begin_src sh
+org convert ls.1 -o ls.org                # a man page to org
+org convert ls.org -t man -o ls.1         # and back, through ox-man
+org convert notes.org -o notes.pdf        # via Emacs and LaTeX
+org convert -f docx a.docx                # pandoc, to org on standard output
+org convert notes.org -t html -E org-html-export-as-html
+#+end_src
+
 ** org run
 
 Runs =slurp= and =orger= jobs as a graph, for cron. A /node/ is one half of

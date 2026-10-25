@@ -44,6 +44,7 @@ orger indico=]] makes. How, and what is in them, is in [[file:indico.org][Indico
 
 * Related
 
+- [[file:command-convert-files.org][org convert (files)]] :: the other use of the name: converting documents to and from org.
 - [[file:sources.org][Sources]] :: what a source is, and adding your own.
 - [[file:command-slurp.org][org slurp]] :: where the files come from.
 - [[file:command-orger.org][org orger]] :: the pages that link to the text.

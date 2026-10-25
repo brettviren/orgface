@@ -37,6 +37,10 @@ def _brief(argv: Sequence[str]) -> str:
     return text if len(text) <= _SHOWN else text[:_SHOWN] + "..."
 
 BOOTSTRAP = Path(__file__).with_name("bootstrap.el")
+#: Elisp for `orgface convert`, loaded when it is first needed.
+CONVERT = Path(__file__).with_name("convert.el")
+#: The `orgface-convert-version' of convert.el, so a daemon with another is reloaded.
+CONVERT_VERSION = "2"
 
 
 class DaemonError(Exception):
@@ -228,6 +232,63 @@ class Emacs:
         """
         return self.eval_json(
             elisp.call("orgface-export", str(path), backend)
+        )
+
+    # -- conversion ---------------------------------------------------------
+
+    def _with_convert(self, form: str) -> str:
+        """FORM, preceded by loading the conversion support if it is not yet.
+
+        Loaded here and not by the bootstrap so that a daemon already
+        running, with the older bootstrap, gets it too.
+        """
+        if not CONVERT.exists():
+            raise DaemonError(f"missing daemon support file: {CONVERT}")
+        load = elisp.quote_string(str(CONVERT))
+        return (
+            "(progn"
+            f" (unless (equal (bound-and-true-p orgface-convert-version) {elisp.quote_string(CONVERT_VERSION)})"
+            f" (load {load} nil t))"
+            f" {form})"
+        )
+
+    def library_available(self, library: str) -> bool:
+        """Whether LIBRARY, such as ``ox-gfm``, can be loaded in the daemon."""
+        reply = self.eval_json(
+            self._with_convert(elisp.call("orgface-convert-available", library))
+        )
+        return bool(reply["available"])
+
+    def convert_export(
+        self, path: Path, library: str, backend: str, directory: Path
+    ) -> dict[str, Any]:
+        """Export the org file PATH with BACKEND, from the ox- LIBRARY.
+
+        The answer is ``{"kind": "text", "text": ...}``.  Relative links
+        in the document resolve from DIRECTORY.
+        """
+        return self.eval_json(
+            self._with_convert(
+                elisp.call(
+                    "orgface-convert-export", str(path), library, backend, str(directory)
+                )
+            )
+        )
+
+    def convert_call(
+        self, path: Path, library: str, function: str, directory: Path
+    ) -> dict[str, Any]:
+        """Call the Elisp FUNCTION on the org file PATH and take what it makes.
+
+        The answer is ``{"kind": "text", "text": ...}`` or, when the
+        function writes a file, ``{"kind": "file", "path": ...}``.
+        """
+        return self.eval_json(
+            self._with_convert(
+                elisp.call(
+                    "orgface-convert-call", str(path), library, function, str(directory)
+                )
+            )
         )
 
     def buffer_state(self, path: Path) -> dict[str, Any]:

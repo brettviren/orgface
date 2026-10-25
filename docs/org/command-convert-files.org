@@ -1,0 +1,123 @@
+#+title: org convert (files)
+#+filetags: :command:user:
+#+summary: Convert files to and from org, by orgface itself, by Emacs, or by pandoc.
+#+audience: user
+#+status: current
+#+updated: 2026-10-25
+#+source: src/orgface/commands/convert.py
+#+source: src/orgface/conversion/engine.py
+#+source: src/orgface/conversion/formats.py
+#+source: src/orgface/conversion/roff.py
+#+source: src/orgface/convert.el
+
+=org convert= also converts documents. The name is shared with the =convert= node
+of a source ([[file:command-convert.org][org convert, for sources]]); if the first word after =convert= is
+the name of a source, it is that, and otherwise it is this.
+
+#+begin_src sh
+org convert page.1 -o page.org          # a man page to org
+org convert notes.org -o notes.pdf      # via Emacs and LaTeX
+org convert notes.org -t html           # to standard output
+org convert -f docx -o a.org a.docx     # whatever pandoc reads
+org convert notes.org -t html -E org-html-export-as-html
+#+end_src
+
+Name the files to read; =-= is standard input, and several are read as one
+document. The result goes to the file named by =-o=, or to standard output if
+there is none or it is =-=. With no arguments at all, there is only help; with
+options and no files, as in pandoc, the input is standard input.
+
+* Which formats
+
+The options are pandoc's: =-f/--from= and =-r/--read= are the same option, and
+so are =-t/--to= and =-w/--write=. A format that is not named comes from the
+extension of the file: =.org=, =.html=, =.tex=, =.pdf=, =.md=, and for man pages
+=.man=, =.roff=, =.nroff=, =.troff= and the section numbers, =.1= to =.9=, with
+or without a letter after, as in =.3p=. An option beats an extension.
+
+If just one side is known, and it is not org, the other is org. Org to org
+is an error: there is nothing to convert, and nothing is written.
+
+Names orgface does not know are handed to pandoc as they are, so
+=markdown_strict= or =gfm+footnotes= mean what they do to pandoc. =markdown=,
+=md= and =gfm= are one thing to orgface, GitHub-flavoured Markdown; and
+=roff=, =troff=, =nroff= and =man= are another, man macros.
+
+* How it is done
+
+The first of these that applies:
+
+1. *orgface does it itself.* Man pages and roff source, to org.
+2. *Emacs does it,* for the formats that org's exporters write well, and only
+   from org. The exporters are those of org, run in [[file:emacs-daemon.org][the daemon]], so they see your
+   own configuration.
+3. *pandoc does it.* This includes any conversion where neither side is org,
+   which also draws a warning on standard error.
+
+| to       | library  | by                         |
+|----------+----------+----------------------------|
+| html     | ox-html  | =org-export-as=            |
+| latex    | ox-latex | =org-export-as=            |
+| pdf      | ox-latex | =org-latex-export-to-pdf=  |
+| markdown | ox-gfm   | =org-export-as=            |
+| man      | ox-man   | =org-export-as=            |
+
+=man= here includes =roff=, =troff= and =nroff=. =ox-gfm= is not part of
+Emacs; if the daemon cannot load a library, a warning says so and pandoc does
+the conversion instead. PDF needs a LaTeX, and pandoc needs pandoc.
+
+=-E FUNCNAME= says which Emacs function does it, whatever the order would have
+chosen. It is called in a buffer visiting the org, with no arguments, so it can
+be an export command of org: those named =...-export-to-...= write a file, which
+is read, and those named =...-export-as-...= fill a buffer, which is read.
+
+Emacs is given a copy of the org in a directory of its own, and anything it
+writes goes there, so neither the file nor the directory it is in gets
+files it did not have. Relative links and includes are looked for where the
+document is, or in the current directory for standard input.
+
+=org convert --list= shows what orgface itself converts: the source types, and
+each format with who converts it (orgface or Emacs) and the function that does.
+It does not list pandoc's formats; =pandoc --list-input-formats= and
+=pandoc --list-output-formats= do.
+
+* Man pages
+
+Man pages and the roff under them are read directly, as org written to the
+conventions of =ox-man=. Exporting that org again, which is
+=org convert page.org -t man=, gives a page that reads the same. On the pages tried,
+such as those of =ls=, =tar= and =bash=, about 98% of the words come back.
+
+| roff                      | org                                      |
+|---------------------------+------------------------------------------|
+| =.TH=                     | =#+title:=, =#+date:=, =#+man_class_options:= |
+| =.SH=, =.SS=              | =*= and =**= headlines                   |
+| =.TP=, =.TQ=              | description list, =- term :: text=       |
+| =.IP=                     | bullet, numbered or description item     |
+| =.RS= and =.RE=           | nested list, or a quote block            |
+| =.nf= and =.fi=, =.EX=    | example block                            |
+| =\fB=, =\fI=, =\f(CW=     | =*bold*=, =/italic/=, =~code~=           |
+| =.UR=, =.MT=              | a link                                   |
+| =.TS= and =.TE=           | an example block of the table as written |
+
+What is only about layout is dropped, such as =.ad=, =.ne= and =.ta=. So are
+macros it does not know, because what they would have done to the page is not
+something org can say. Of roff proper it understands escapes, special
+characters, strings (=.ds=), comments, and the conditionals =.if=, =.ie= and
+=.el= on =n= and =t=; =.de= and =.ig= blocks are skipped.
+
+Org marks up emphasis only between words, so =\fBman\fR(1)= cannot be
+=*man*(1)=. Where bold or italic touches more than a word boundary in org it
+takes the word, =*man(1)*=, which exports as that. Org has no way to write a
+backslash into running text that ox-man will keep, so a literal backslash in
+prose does not survive a round trip; it does in examples.
+
+Pages in the BSD =mdoc= macros are not man macros, and are refused with an
+error rather than misread. Text that is already formatted for the screen,
+with overstrikes, is not read either.
+
+* Related
+
+- [[file:command-convert.org][org convert, for sources]] :: the other use of the name.
+- [[file:command-render.org][org render]] :: writes stored documents out, also through Emacs.
+- [[file:emacs-daemon.org][The Emacs daemon]] :: where org is exported.

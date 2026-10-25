@@ -57,6 +57,7 @@ plain inventory.
 - [[file:indico.org][Indico]] :: keeping parts of several Indico sites; views, credentials and scopes, the journal.
 - [[file:command-slurp.org][org slurp]] :: fetch from outside into durable local files.
 - [[file:command-convert.org][org convert]] :: make text of the files a slurp kept.
+- [[file:command-convert-files.org][org convert (files)]] :: convert files to and from org; man pages, Emacs, pandoc.
 - [[file:command-orger.org][org orger]] :: make org content from data on this computer.
 
 ** Using the store
