@@ -3,7 +3,7 @@
 #+summary: How a dailies template is chosen, filled, and where your text lands.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-11-09
 #+source: src/orgface/templates.py
 #+source: tests/test_templates.py
 
@@ -25,6 +25,15 @@ org-roam's own default applies.
 #+begin_src sh
 org commit --list-templates
 #+end_src
+
+** The todo template
+
+=-t todo= is built in. It is the first template with =TODO= put on its
+headline, and =--date= then becomes a =DEADLINE:=. =--tag= and =--date= also
+work with every other template; see [[file:command-commit.org][org commit]]. They edit the template's
+first headline, and a template with none, or whose headline holds the capture
+point beside a prompt, is refused. Org's own bare =* %?= is handled by
+giving the headline a title prompt and moving the capture point below it.
 
 * Filling
 

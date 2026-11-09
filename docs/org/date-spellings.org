@@ -1,9 +1,9 @@
 #+title: Date spellings
 #+filetags: :reference:user:capture:
-#+summary: The git-style date forms that log and visit accept.
+#+summary: The git-style date forms that log and visit accept, and the wider ones for commit --date.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-11-09
 #+source: src/orgface/dates.py
 #+source: tests/test_dates.py
 
@@ -24,6 +24,26 @@ guessed at.
 Units run from =second= through =minute=, =hour=, =day=, =week=,
 =fortnight=, =month= and =year=, with the short spellings =s=, =min=, =h=,
 =d= and =w=.
+
+* Dates that may lie ahead
+
+[[file:command-commit.org][org commit]] =--date= is for a due date or a reference date, so it also takes
+the future. Everything above still works, plus:
+
+- Named :: =tomorrow=, =day after tomorrow=.
+- Ahead :: =in 3 days=, =in a week=, =2 weeks from now=, =next week=,
+  =next month=, and org's own =+3d=, =++1w=, =-2d= (units =h d w m y=).
+- Weekday :: =friday=, =next friday= and =fri= are the first one /after/
+  today, so "friday" said on a Friday is a week away; =this friday= allows
+  today and =last friday= is the most recent one before it.
+- Month and day :: =dec 25=, =December 25th=, =25 dec 2027=. With no year
+  it is the next such day, today included.
+- With a time :: any day form followed by =3pm=, =3:30 pm=, =14:30= or
+  =noon=, optionally after =at=: =tomorrow at 3pm=, =fri 14:30=. A time alone
+  means today.
+
+A time of day appears in the org timestamp only when you named one or used
+an hours/minutes unit; otherwise the timestamp is just the date.
 
 * Whole-day bounds
 

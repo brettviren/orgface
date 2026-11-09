@@ -7,16 +7,24 @@ from __future__ import annotations
 
 import pytest
 
+from datetime import datetime
+
+from orgface.dates import Moment
 from orgface.templates import (
     ROUNDS,
+    TODO,
     Template,
     TemplateError,
     backslashes,
     check_expandable,
+    decorate,
     escape,
     fill,
     join_body,
+    offered,
+    parse_tags,
     parse_templates,
+    resolve,
     select,
     selectable,
 )
@@ -245,3 +253,129 @@ class TestJoinBody:
 
     def test_no_messages(self):
         assert join_body([]) == ""
+
+
+class TestTodoTemplate:
+    def test_is_offered_after_the_users_own(self):
+        assert offered([DAILY, DIRECTORY]) == [DAILY, DIRECTORY, TODO]
+
+    @pytest.mark.parametrize("spec", ["todo", "2", "TODO", "todo headline"])
+    def test_selectable(self, spec):
+        assert select([DAILY, DIRECTORY], spec) is TODO
+
+    def test_resolves_to_the_first_template_marked_todo(self):
+        assert resolve([DIRECTORY, DAILY], "todo") == (DIRECTORY, True)
+
+    def test_other_templates_are_not_todo(self):
+        assert resolve([DAILY], "d") == (DAILY, False)
+        assert resolve([DAILY], None) == (DAILY, False)
+
+    def test_a_template_of_the_users_own_called_todo_wins(self):
+        mine = Template("todo", "my todos", "entry", "* TODO %^{Title}\n%?")
+        assert resolve([DAILY, mine], "todo") == (mine, False)
+
+    def test_needs_a_template_to_decorate(self):
+        with pytest.raises(TemplateError, match="no usable"):
+            resolve([Template("b", "Bookmarks", group=True)], "todo")
+
+    def test_is_listed_when_nothing_matches(self):
+        with pytest.raises(TemplateError, match="todo"):
+            select([DAILY], "nope")
+
+
+class TestParseTags:
+    @pytest.mark.parametrize(
+        "values,expected",
+        [
+            (["work"], ["work"]),
+            (["a,b"], ["a", "b"]),
+            (["a:b"], ["a", "b"]),
+            ([":a:b:"], ["a", "b"]),
+            (["a", "b,c", "d:e"], ["a", "b", "c", "d", "e"]),
+            (["a,b", "b,a"], ["a", "b"]),
+            ([" a , b "], ["a", "b"]),
+            ([",,", ""], []),
+            ([], []),
+            (["x_1@home#2"], ["x_1@home#2"]),
+        ],
+    )
+    def test_accepted(self, values, expected):
+        assert parse_tags(values) == expected
+
+    @pytest.mark.parametrize("value", ["two words", "50%", "a-b", "a;b"])
+    def test_rejected(self, value):
+        with pytest.raises(TemplateError, match="cannot be a tag"):
+            parse_tags([value])
+
+
+FRIDAY = Moment(datetime(2026, 12, 4))
+
+
+class TestDecorate:
+    def test_nothing_asked_changes_nothing(self):
+        assert decorate(DAILY) is DAILY
+
+    def test_todo_keyword(self):
+        assert decorate(DAILY, todo=True).body == "* TODO %^{Title}\n%T\n%?"
+
+    def test_todo_keyword_is_not_doubled(self):
+        template = Template("t", "t", "entry", "* TODO %^{Title}\n%?")
+        assert decorate(template, todo=True).body == template.body
+
+    def test_deadline_follows_the_headline(self):
+        got = decorate(DAILY, todo=True, when=FRIDAY).body
+        assert got == "* TODO %^{Title}\nDEADLINE: <2026-12-04 Fri>\n%T\n%?"
+
+    def test_reference_date_without_todo_is_inactive(self):
+        got = decorate(DAILY, when=FRIDAY).body
+        assert got == "* %^{Title}\n[2026-12-04 Fri]\n%T\n%?"
+
+    def test_tags_end_the_headline(self):
+        got = decorate(DAILY, tags=["a", "b"]).body
+        assert got == "* %^{Title} :a:b:\n%T\n%?"
+
+    def test_tags_join_the_templates_own(self):
+        template = Template("t", "t", "entry", "* %^{Title} :x:a:\n%?")
+        assert decorate(template, tags=["a", "b"]).body == "* %^{Title} :x:a:b:\n%?"
+
+    def test_everything_at_once(self):
+        got = decorate(DAILY, todo=True, when=FRIDAY, tags=["w"]).body
+        assert got == "* TODO %^{Title} :w:\nDEADLINE: <2026-12-04 Fri>\n%T\n%?"
+
+    def test_only_the_first_headline_is_touched(self):
+        template = Template("t", "t", "entry", "* %^{Title}\n** sub\n%?")
+        assert decorate(template, todo=True).body == "* TODO %^{Title}\n** sub\n%?"
+
+    def test_capture_point_on_the_headline_moves_below_it(self):
+        """Org's own entry default, `* %?`, is what a bare setup uses."""
+        template = Template("z", "empty", "entry", None, body_kind="nil")
+        got = decorate(template, todo=True, when=FRIDAY, tags=["w"]).body
+        assert got == (
+            "* TODO %^{Title} :w:\nDEADLINE: <2026-12-04 Fri>\n%?\n  %a"
+        )
+
+    def test_capture_point_on_the_headline_beside_a_prompt_is_refused(self):
+        template = Template("t", "t", "entry", "* %^{Title} %?")
+        with pytest.raises(TemplateError, match="capture point"):
+            decorate(template, todo=True)
+
+    def test_no_headline_is_refused(self):
+        item = Template("i", "item", "item", "- %?")
+        with pytest.raises(TemplateError, match="no headline"):
+            decorate(item, tags=["a"])
+
+    def test_filled_result(self):
+        got = fill(
+            decorate(DAILY, todo=True, when=FRIDAY, tags=["w", "v"]),
+            "Ship it",
+            "Soon.",
+        )
+        assert got.text == (
+            "* TODO Ship it :w:v:\nDEADLINE: <2026-12-04 Fri>\n%T\n%?Soon."
+        )
+        assert got.warnings == ()
+
+    def test_filled_result_with_the_capture_point_moved(self):
+        template = Template("z", "empty", "entry", None, body_kind="nil")
+        got = fill(decorate(template, tags=["w"]), "Title", "Body")
+        assert got.text == "* Title :w:\n%?Body\n  %a"

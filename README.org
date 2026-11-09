@@ -113,6 +113,19 @@ org commit -t 0       -m "..."   # by index
 org commit -t default -m "..."   # by description
 #+end_src
 
+*** TODOs, dates and tags
+
+The built-in =todo= template is the first of your templates with its
+headline marked =TODO=. =--date WHEN= takes a free-form date (=friday=,
+=dec 25 3pm=, =in 3 days=, =+2d=, =2026-12-01=): with =todo= it is the
+=DEADLINE:=, with any other template an inactive reference timestamp.
+=--tag TAG= adds a headline tag whatever the template; give one, or several
+separated by commas or colons, and repeat the option as you like.
+
+#+begin_src sh
+org commit -t todo --date "next friday" --tag work,urgent -m "Ship it"
+#+end_src
+
 *** Seeing what would be written
 
 =--dry-run= prints the capture text that would be handed to Emacs and

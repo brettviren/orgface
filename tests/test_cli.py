@@ -178,6 +178,88 @@ class TestCommitArguments:
         assert "-m" in result.output
 
 
+class TestCommitTodo:
+    """``--date``, ``--tag`` and ``-t todo``, up to the hand-off to Emacs."""
+
+    @pytest.fixture
+    def daemon(self, monkeypatch):
+        """Offer one dailies template and record the capture handed over."""
+        calls = []
+        daily = {
+            "key": "d",
+            "description": "default",
+            "type": "entry",
+            "body": "* %^{Title}\n%T\n%?",
+            "body_kind": "string",
+        }
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.info", lambda self: {"templates": [daily]}
+        )
+
+        def commit(self, keys, body):
+            calls.append((keys, body))
+            return {"file": "/roam/daily/2026-11-09.org"}
+
+        monkeypatch.setattr("orgface.emacs.Emacs.commit", commit)
+        return calls
+
+    def test_todo_with_a_deadline_and_tags(self, runner, workspace, daemon):
+        result = run(
+            runner, workspace, "commit", "-t", "todo", "--date", "2026-12-04",
+            "--tag", "work,urgent", "--tag", "x:y", "-m", "Ship it", "-m", "Soon.",
+        )  # fmt: skip
+        assert result.exit_code == 0, result.output
+        assert daemon == [
+            (
+                "d",
+                "* TODO Ship it :work:urgent:x:y:\n"
+                "DEADLINE: <2026-12-04 Fri>\n%T\n%?Soon.",
+            )
+        ]
+        assert ":work:urgent:x:y:" in result.output
+
+    def test_default_template_gets_a_reference_date(self, runner, workspace, daemon):
+        result = run(
+            runner, workspace, "commit", "--dry-run", "--date", "2026-12-04 3pm",
+            "-m", "Met them",
+        )  # fmt: skip
+        assert result.exit_code == 0, result.output
+        assert result.output == "* Met them\n[2026-12-04 Fri 15:00]\n%T\n%?\n"
+        assert daemon == []
+
+    def test_tag_alone(self, runner, workspace, daemon):
+        result = run(runner, workspace, "commit", "--dry-run", "--tag", "a", "-m", "T")
+        assert result.output == "* T :a:\n%T\n%?\n"
+
+    def test_relative_date(self, runner, workspace, daemon):
+        result = run(runner, workspace, "commit", "--dry-run", "--date", "tomorrow", "-m", "T")
+        assert re.search(r"\n\[\d{4}-\d\d-\d\d \w{3}\]\n", result.output)
+
+    def test_todo_is_listed(self, runner, workspace, daemon):
+        result = run(runner, workspace, "commit", "--list-templates")
+        assert "[1] todo" in result.output
+
+    def test_bad_date_is_reported(self, runner, workspace, daemon):
+        result = run(runner, workspace, "commit", "--dry-run", "--date", "banana", "-m", "T")
+        assert result.exit_code != 0
+        assert "unrecognised date" in result.output
+
+    def test_bad_tag_is_reported(self, runner, workspace, daemon):
+        result = run(runner, workspace, "commit", "--dry-run", "--tag", "a b", "-m", "T")
+        assert result.exit_code != 0
+        assert "cannot be a tag" in result.output
+
+    @pytest.mark.parametrize("args", [["--date", "tomorrow"], ["--tag", "a"], ["-t", "todo"]])
+    def test_interactive_capture_cannot_take_them(self, runner, workspace, daemon, args):
+        result = run(runner, workspace, "commit", *args)
+        assert result.exit_code != 0
+        assert "at least one -m" in result.output
+
+    def test_help_describes_them(self, runner, workspace):
+        result = run(runner, workspace, "commit", "-h")
+        assert "--date" in result.output and "--tag" in result.output
+
+
 class TestNote:
     """Everything up to the capture, plus the capture call itself."""
 
