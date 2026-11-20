@@ -38,8 +38,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
+
+from . import dates
 
 # Placeholders recognised by org-capture-fill-template, in the same terms
 # as the regexps in org-capture.el:
@@ -79,6 +81,25 @@ _TYPE_DEFAULTS = {
 }
 
 
+#: Characters org allows in a headline tag.  `org-tag-re' also admits %, but
+#: a % in a template body is org-capture's escape character and the
+#: backslash that would protect it is itself not a tag character, so a tag
+#: is the one place we cannot have one.
+TAG_CHARS = "A-Za-z0-9_@#"
+
+_TAG_RE = re.compile(rf"^[{TAG_CHARS}]+$")
+
+# A headline, and the tags that may end one.
+_HEADLINE_RE = re.compile(r"^(\*+)([ \t]+)(.*)$")
+_TAGS_RE = re.compile(r"[ \t]+:((?:[^\s:]+:)+)[ \t]*$")
+
+#: Where a title lands when the template has no prompt for one.
+TITLE_PROMPT = "%^{Title}"
+
+#: The key, and name, of the built-in template that marks a headline TODO.
+TODO_KEY = "todo"
+
+
 class TemplateError(Exception):
     """A template could not be selected or filled."""
 
@@ -115,6 +136,12 @@ class Template:
         return f"{self.key}\t{self.description}"
 
 
+#: ``-t todo``.  It has no body of its own: it is the first template with its
+#: headline marked TODO, so the entry still goes where the user's own
+#: template sends it.  See :func:`resolve`.
+TODO = Template(TODO_KEY, "TODO headline on the first template")
+
+
 def parse_templates(payload: Iterable[dict[str, Any]]) -> list[Template]:
     return [Template.from_json(item) for item in payload]
 
@@ -124,17 +151,23 @@ def selectable(templates: Sequence[Template]) -> list[Template]:
     return [t for t in templates if not t.group]
 
 
+def offered(templates: Sequence[Template]) -> list[Template]:
+    """What ``-t`` can name: the selectable templates, then ``todo``."""
+    return [*selectable(templates), TODO]
+
+
 def select(templates: Sequence[Template], spec: str | None) -> Template:
     """Resolve a ``-t/--template`` spec to a single template.
 
     ``spec`` may be a template key, a 0-based index into the selectable
-    templates, or a description.  Precedence is key, then index, then
+    templates (``todo`` is last), or a description.  Precedence is key, then index, then
     description, so a template whose key is ``"1"`` still wins over the
     template at index 1.  A None spec selects the first template.
     """
-    usable = selectable(templates)
-    if not usable:
+    if not selectable(templates):
         raise TemplateError("no usable dailies capture templates are defined")
+    # The user's own templates come first, so theirs win any tie with todo.
+    usable = offered(templates)
 
     if spec is None:
         return usable[0]
@@ -171,11 +204,21 @@ def select(templates: Sequence[Template], spec: str | None) -> Template:
     raise TemplateError(f"no such template: {spec!r}\n{available(templates)}")
 
 
+def resolve(templates: Sequence[Template], spec: str | None) -> tuple[Template, bool]:
+    """Resolve ``-t`` to the template to fill and whether to mark it TODO.
+
+    Only :data:`TODO` is built in; asking for it yields the first of the
+    user's own templates, to be decorated by :func:`decorate`.
+    """
+    chosen = select(templates, spec)
+    if chosen is TODO:
+        return selectable(templates)[0], True
+    return chosen, False
+
+
 def available(templates: Sequence[Template]) -> str:
     """A human readable listing for error messages and ``--list``."""
-    usable = selectable(templates)
-    if not usable:
-        return "no templates available"
+    usable = offered(templates)
     width = max(len(t.key) for t in usable)
     lines = ["available templates:"]
     for index, template in enumerate(usable):
@@ -183,6 +226,94 @@ def available(templates: Sequence[Template]) -> str:
             f"  [{index}] {template.key:<{width}}  {template.description}"
         )
     return "\n".join(lines)
+
+
+def parse_tags(values: Iterable[str]) -> list[str]:
+    """Headline tags from ``--tag`` values.
+
+    Each value is one tag or several separated by commas or colons, so
+    ``a``, ``a,b``, ``a:b`` and org's own ``:a:b:`` all work, and the
+    option may be given more than once.  Repeats are dropped.
+    """
+    found: list[str] = []
+    for value in values:
+        for tag in re.split(r"[,:]", value):
+            tag = tag.strip()
+            if not tag:
+                continue
+            if not _TAG_RE.match(tag):
+                raise TemplateError(
+                    f"{tag!r} cannot be a tag: org allows only letters, "
+                    f"digits, '_', '@' and '#' in one"
+                )
+            if tag not in found:
+                found.append(tag)
+    return found
+
+
+def decorate(
+    template: Template,
+    *,
+    todo: bool = False,
+    when: dates.Moment | None = None,
+    tags: Sequence[str] = (),
+) -> Template:
+    """A copy of TEMPLATE with a TODO keyword, a date and tags on its entry.
+
+    ``when`` is a due date on a TODO, as the ``DEADLINE:`` line org wants
+    straight after the headline; on anything else it is a reference date,
+    an inactive timestamp on a line of its own in the same place.  TAGS end
+    the headline, joining any the template already has.
+
+    A template whose headline holds the capture point and no title prompt
+    (org's own ``* %?``) gets a title prompt there and the capture point on
+    the line below, since the body cannot stay on a line that tags and the
+    TODO keyword also have to share.
+    """
+    if not (todo or when or tags):
+        return template
+
+    lines = template.effective_body().split("\n")
+    found = [(i, _HEADLINE_RE.match(line)) for i, line in enumerate(lines)]
+    found = [(i, m) for i, m in found if m]
+    if not found:
+        raise TemplateError(
+            f"template {template.key!r} has no headline, so it cannot take "
+            f"a TODO keyword, a date or a tag"
+        )
+    at, match = found[0]
+    stars, gap, text = match.groups()
+
+    below: list[str] = []
+    if "%?" in text:
+        if _PROMPT_RE.search(template.effective_body()):
+            raise TemplateError(
+                f"template {template.key!r} puts the capture point on its "
+                f"headline and a prompt elsewhere, so it cannot take a TODO "
+                f"keyword, a date or a tag"
+            )
+        text = text.replace("%?", TITLE_PROMPT, 1)
+        below.append("%?")
+
+    if todo and not re.match(r"TODO\b", text):
+        text = f"TODO {text}"
+
+    if tags:
+        existing = _TAGS_RE.search(text)
+        have = existing.group(1).strip(":").split(":") if existing else []
+        if existing:
+            text = text[: existing.start()]
+        merged = have + [t for t in tags if t not in have]
+        text = f"{text} :{':'.join(merged)}:"
+
+    dated: list[str] = []
+    if when and todo:
+        dated.append(f"DEADLINE: {dates.format_org(when)}")
+    elif when:
+        dated.append(dates.format_org(when, active=False))
+
+    lines[at : at + 1] = [f"{stars}{gap}{text}", *dated, *below]
+    return replace(template, body="\n".join(lines), body_kind="string")
 
 
 def backslashes(literal: int, rounds: int = ROUNDS) -> int:

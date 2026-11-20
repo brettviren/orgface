@@ -3,9 +3,10 @@
 #+summary: Record an entry in today's daily note, in the style of git commit.
 #+audience: user
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-11-09
 #+source: src/orgface/commands/commit.py
 #+source: src/orgface/templates.py
+#+source: src/orgface/dates.py
 
 Record an entry in today's org-roam [[file:daily-notes.org][daily note]]. The first =-m= is the
 entry title; any further =-m= options become body paragraphs.
@@ -35,6 +36,39 @@ org commit -t default -m "..."   # by description
 Selection is by key, then by 0-based index, then by description, in that
 order of precedence — so a template keyed =1= still wins over the template
 at index 1. See [[file:capture-templates.org][Capture templates]].
+
+* TODOs, dates and tags
+
+The built-in =todo= template is the first of your templates with its
+headline marked =TODO=, so the entry still lands where your own template
+sends it. It is listed by =--list-templates= after yours; a template of your
+own keyed =todo= takes precedence.
+
+=--date WHEN= takes a free-form absolute or relative date. With =todo= it
+becomes the =DEADLINE:= line org expects right under the headline; with any
+other template it is added as a reference date, an inactive timestamp, in
+the same place. A time of day is kept if you give one. See
+[[file:date-spellings.org][Date spellings]] for the forms.
+
+=--tag TAG= ends the headline with the tag, whatever the template. =TAG= may
+be one tag or several separated by commas or colons, and the option may be
+repeated; tags the template already has are kept.
+
+#+begin_src sh
+org commit -t todo --date "next friday" --tag work,urgent -m "Ship it"
+org commit --date "dec 25 3pm" --tag family -m "Called them"
+#+end_src
+
+#+begin_example
+$ org commit --dry-run -t todo --date 2026-12-04 --tag work,urgent -m "Ship it"
+,* TODO Ship it :work:urgent:
+DEADLINE: <2026-12-04 Fri>
+%T
+%?
+#+end_example
+
+These need =-m=: an interactive capture cannot be given them. Org allows only
+letters, digits, =_=, =@= and =#= in a tag, so anything else is refused.
 
 * Seeing what would be written
 

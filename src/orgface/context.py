@@ -26,11 +26,8 @@ from pathlib import Path
 
 from . import templates as tmpl
 
-# Characters org keeps out of a headline tag.  `org-tag-re' also admits %,
-# but a % in a template body is org-capture's escape character and the
-# backslash that would protect it is itself not a tag character, so a tag
-# is the one place we cannot have one.
-_NOT_TAG = re.compile(r"[^A-Za-z0-9_@#]+")
+# Characters org keeps out of a headline tag.
+_NOT_TAG = re.compile(rf"[^{tmpl.TAG_CHARS}]+")
 
 #: Tag added when the note was written from the user's home directory.
 HOME_TAG = "home"
@@ -42,7 +39,7 @@ GIT_MARKER = ".git"
 BODY_MARKER = "%?"
 
 #: Prompt org-capture shows for the title, and where a ``-m`` title lands.
-TITLE_PROMPT = "%^{Title}"
+TITLE_PROMPT = tmpl.TITLE_PROMPT
 
 
 def org_tag(text: str) -> str:
