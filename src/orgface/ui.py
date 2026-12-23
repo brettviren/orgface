@@ -127,7 +127,7 @@ def tildify(path: Path) -> str:
 def format_capture_summary(
     where: str, title: str, path: Path | None = None, tags: Sequence[str] = ()
 ) -> str:
-    """The confirmation ``commit`` and ``note`` print after capturing."""
+    """The confirmation ``commit``, ``todo`` and ``note`` print after capturing."""
     lines = [f"[{where}] {title}"]
     if path is not None:
         lines.append(f" 1 entry added to {tildify(path)}")

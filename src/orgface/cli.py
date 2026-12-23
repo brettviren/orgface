@@ -142,11 +142,13 @@ def _register() -> None:
         serve,
         slurp,
         store,
+        todo,
         visit,
     )
     from .commands import config as config_cmd
 
     main.add_command(commit.commit)
+    main.add_command(todo.todo)
     main.add_command(note.note)
     main.add_command(log.log)
     main.add_command(daemon.daemon)

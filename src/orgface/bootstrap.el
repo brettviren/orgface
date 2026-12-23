@@ -9,14 +9,15 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'org-capture)
+(require 'seq)
 
-(defconst orgface-version "3"
+(defconst orgface-version "4"
   "Protocol version, probed by the CLI to detect a bootstrapped daemon.
 
-Bumped when functions are added: a daemon started before the change has
-the old definitions loaded and will not gain the new ones until it is
-restarted.")
+Bumped, along with BOOTSTRAP_VERSION in emacs.py, when functions are added:
+a daemon still holding the old definitions then loads this file again.")
 
 (defvar orgface--expiry-timer nil
   "Timer that shuts this daemon down once it has been idle long enough.")
@@ -191,6 +192,85 @@ BODY is a fully expanded capture template string."
      (if (and keys (not (equal keys "")))
          (org-roam-dailies-capture-today nil keys)
        (org-roam-dailies-capture-today))))
+  nil)
+
+
+;;; Captures into a plain file
+;;
+;; `org todo' takes its text from the same dailies templates as `org commit'
+;; but sends it to one ordinary org file.  That is a plain org-capture and
+;; not an org-roam one, which would give the file an ID and so turn it into
+;; a node.  A plain capture also expands its body once rather than twice,
+;; which the CLI allows for when escaping.
+
+(defun orgface--file-template (path keys body immediate)
+  "The dailies template KEYS as an `org-capture-templates' entry for PATH.
+
+BODY replaces the template's own text unless it is empty.  With IMMEDIATE
+the capture finalises without anyone at a keyboard.  The options that only
+org-roam understands, its target among them, are left out."
+  (let* ((split (orgface--split-template
+                 (or (assoc keys org-roam-dailies-capture-templates)
+                     (error "No dailies capture template has key %S" keys))))
+         (rest (nth 2 split))
+         (options nil))
+    (unless split
+      (error "Capture template %S has an unsupported shape" keys))
+    (while rest
+      (let ((option (pop rest))
+            (value (pop rest)))
+        (unless (memq option org-roam-capture--template-keywords)
+          (setq options (plist-put options option value)))))
+    (when immediate
+      (setq options (plist-put options :immediate-finish t)))
+    (append (seq-take (nth 0 split) 3)
+            (list (list 'file path)
+                  (if (equal body "") (nth 1 split) body))
+            options)))
+
+(defun orgface--refresh (path)
+  "Bring any buffer visiting PATH up to date with the file.
+
+The daemon keeps the buffer of an earlier capture, and the person edits the
+file elsewhere in between.  Capturing into the stale buffer would make Emacs
+ask what to do about it, with nobody there to answer."
+  (let ((buffer (orgface--visiting path)))
+    (when (and buffer (not (verify-visited-file-modtime buffer)))
+      (when (buffer-modified-p buffer)
+        (error "%s changed on disk and has unsaved changes in the daemon" path))
+      (with-current-buffer buffer
+        (revert-buffer :ignore-auto :noconfirm :preserve-modes)))))
+
+(defun orgface--capture-file (path keys body immediate)
+  "Capture BODY into the org file PATH using dailies template KEYS.
+BODY and IMMEDIATE are as `orgface--file-template' takes them."
+  (orgface--require-dailies)
+  (let ((org-capture-templates
+         (list (orgface--file-template path keys body immediate)))
+        (org-capture-templates-contexts nil))
+    (make-directory (file-name-directory path) t)
+    (orgface--refresh path)
+    (org-capture nil keys)))
+
+(defun orgface-capture-file (path keys body)
+  "Capture BODY into the org file PATH, reporting where it landed.
+
+A file locked by another Emacs, which has unsaved changes to it, is an
+error: the usual question about the lock could not be answered."
+  (let ((path (expand-file-name path)))
+    (cl-letf (((symbol-function 'ask-user-about-lock)
+               (lambda (_file opponent)
+                 (error "%s has unsaved changes in another Emacs (%s)"
+                        path opponent))))
+      (orgface--capture-file path keys body t))
+    (orgface--payload (list :file path))))
+
+(defun orgface-capture-file-interactive (path keys body)
+  "Run an interactive capture into the org file PATH with template KEYS.
+An empty BODY leaves the template's own text."
+  (orgface--with-capture-frame
+   (lambda ()
+     (orgface--capture-file (expand-file-name path) keys body nil)))
   nil)
 
 

@@ -260,6 +260,102 @@ class TestCommitTodo:
         assert "--date" in result.output and "--tag" in result.output
 
 
+class TestTodo:
+    """``todo``: ``commit -t todo`` aimed at the todo file."""
+
+    @pytest.fixture
+    def daemon(self, monkeypatch):
+        """Offer two templates and record what is captured, and where."""
+        calls = []
+        templates = [
+            {"key": "d", "description": "default", "body": "* %^{Title}\n%T\n%?",
+             "body_kind": "string"},
+            {"key": "f", "description": "from file", "body": "x.txt",
+             "body_kind": "file"},
+        ]  # fmt: skip
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.info", lambda self: {"templates": templates}
+        )
+
+        def capture_file(self, path, keys, body):
+            calls.append((path, keys, body))
+            return {"file": str(path)}
+
+        def interactive(self, path, keys, body="", gui=False):
+            calls.append((path, keys, body, gui))
+
+        monkeypatch.setattr("orgface.emacs.Emacs.capture_file", capture_file)
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.capture_file_interactive", interactive
+        )
+        return calls
+
+    @pytest.fixture
+    def todo_file(self, workspace, tmp_path):
+        path = tmp_path / "mine.org"
+        with workspace.open("a", encoding="utf-8") as config:
+            config.write(f'[todo]\nfile = "{path}"\n')
+        return path
+
+    def test_writes_a_todo_to_the_configured_file(
+        self, runner, workspace, daemon, todo_file
+    ):
+        result = run(
+            runner, workspace, "todo", "--date", "2026-12-04", "--tag", "work",
+            "-m", "Ship it", "-m", "Soon.",
+        )  # fmt: skip
+        assert result.exit_code == 0, result.output
+        text = "* TODO Ship it :work:\nDEADLINE: <2026-12-04 Fri>\n%T\n%?Soon."
+        assert daemon == [(todo_file, "d", text)]
+        assert "[mine.org] Ship it" in result.output
+
+    def test_template_option_overrides_todo(
+        self, runner, workspace, daemon, todo_file
+    ):
+        result = run(runner, workspace, "todo", "-t", "d", "-m", "T")
+        assert result.exit_code == 0, result.output
+        assert daemon == [(todo_file, "d", "* T\n%T\n%?")]
+
+    def test_interactive_capture_is_marked_too(
+        self, runner, workspace, daemon, todo_file
+    ):
+        result = run(runner, workspace, "todo", "--gui", "--tag", "a")
+        assert result.exit_code == 0, result.output
+        assert daemon == [(todo_file, "d", "* TODO %^{Title} :a:\n%T\n%?", True)]
+
+    def test_interactive_leaves_an_undecorated_template_alone(
+        self, runner, workspace, daemon, todo_file
+    ):
+        result = run(runner, workspace, "todo", "-t", "f")
+        assert result.exit_code == 0, result.output
+        assert daemon == [(todo_file, "f", "", False)]
+
+    def test_a_template_without_text_cannot_be_marked(
+        self, runner, workspace, daemon, todo_file
+    ):
+        result = run(runner, workspace, "todo", "-t", "f", "--tag", "a")
+        assert result.exit_code != 0
+        assert "builds its text from a file" in result.output
+        assert daemon == []
+
+    def test_dry_run_writes_nothing(self, runner, workspace, daemon):
+        result = run(runner, workspace, "todo", "--dry-run", "-m", "T ${x}")
+        assert result.output == "* TODO T ${x}\n%T\n%?\n"
+        assert daemon == []
+
+    def test_an_empty_file_setting_is_reported(self, runner, workspace, daemon):
+        with workspace.open("a", encoding="utf-8") as config:
+            config.write('[todo]\nfile = ""\n')
+        result = run(runner, workspace, "todo", "-m", "T")
+        assert result.exit_code != 0
+        assert "todo.file" in result.output
+
+    def test_help_names_the_implied_template(self, runner, workspace):
+        result = run(runner, workspace, "todo", "-h")
+        assert result.exit_code == 0
+        assert "Defaults to 'todo'" in " ".join(result.output.split())
+
+
 class TestNote:
     """Everything up to the capture, plus the capture call itself."""
 
@@ -484,6 +580,47 @@ class TestVisitTopic:
         result = run(runner, workspace, "visit", "-T", "Nothing Here")
         assert result.exit_code == 1
         assert "no org-roam note titled 'Nothing Here'" in result.output
+
+
+class TestVisitTodo:
+    @pytest.fixture
+    def visited(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.visit", lambda self, path: seen.append(path)
+        )
+        return seen
+
+    @pytest.fixture
+    def todo_file(self, workspace, tmp_path):
+        path = tmp_path / "mine.org"
+        with workspace.open("a", encoding="utf-8") as config:
+            config.write(f'[todo]\nfile = "{path}"\n')
+        return path
+
+    def test_opens_the_configured_file(self, runner, workspace, todo_file, visited):
+        todo_file.write_text("* TODO Ship it\n", encoding="utf-8")
+        result = run(runner, workspace, "visit", "todo")
+        assert result.exit_code == 0, result.output
+        assert visited == [todo_file]
+
+    def test_a_missing_file_is_reported(self, runner, workspace, todo_file, visited):
+        result = run(runner, workspace, "visit", "todo")
+        assert result.exit_code == 1
+        assert f"no todo file: {todo_file}" in result.output
+        assert visited == []
+
+    def test_with_topic_it_is_a_title(
+        self, runner, workspace, todo_file, visited, monkeypatch
+    ):
+        todo_file.write_text("* TODO Ship it\n", encoding="utf-8")
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.topic", lambda self, title: {"file": None}
+        )
+        result = run(runner, workspace, "visit", "-T", "todo")
+        assert result.exit_code == 1
+        assert "no org-roam note titled 'todo'" in result.output
+        assert visited == []
 
 
 class TestDaemonCommand:

@@ -141,6 +141,20 @@ $ org commit --dry-run -m "Fixed the thing" -m "Took all day."
 The =%T= and =%?= are still there because Emacs, not this tool, expands
 them. Your message text is escaped so that it cannot be.
 
+** org todo
+
+Record a TODO in one file, =~/org/todo.org= unless =todo.file= says
+otherwise, instead of in a daily note. It is =org commit -t todo= with a
+different destination, and takes the same options. Give that one file to
+=org-agenda-files= and the agenda need not scan every daily note.
+
+#+begin_src sh
+org todo --date "next friday" --tag work,urgent -m "Ship it"
+#+end_src
+
+A =-t= replaces the implied =-t todo=. With no =-m= an interactive capture
+opens, already marked =TODO=.
+
 ** org note
 
 Record an entry the way =org commit= does, but keep the context it was
@@ -248,17 +262,18 @@ close it.
 org visit                     # today's daily note
 org visit yesterday           # a daily note by date
 org visit 3 days ago          # dates need no quoting
+org visit todo                # the file 'org todo' writes
 org visit -T                   # the topic 'note' captures into
 org visit -T "Work Log"        # a topic by title
 #+end_src
 
 Without =-T= the arguments are a date, in the same free-form spelling
-=org log= takes. With =-T= they are an org-roam topic title instead, taken
-as =note -T= takes it, and default to =note.topic=. Either way, a note that
+=org log= takes, or the word =todo= for the file named by =todo.file=. With =-T= they are an org-roam topic title instead, taken
+as =note -T= takes it, and default to =note.topic=. In every case, a file that
 does not exist is reported rather than created.
 
 Finding a topic means asking org-roam's database, so =visit -T= needs the
-daemon. Visiting a daily note does not.
+daemon. Finding a daily note or the todo file does not.
 
 ** org config
 
@@ -682,6 +697,9 @@ dailies_directory = "daily/"      # ORGFACE_DAILIES_DIRECTORY
 
 [note]
 topic = "Context Notes"           # ORGFACE_NOTE_TOPIC
+
+[todo]
+file = "~/org/todo.org"           # ORGFACE_TODO_FILE
 
 [log]
 pager = "less"                    # ORGFACE_PAGER

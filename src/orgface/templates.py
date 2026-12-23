@@ -362,7 +362,18 @@ class Filled:
     warnings: tuple[str, ...] = ()
 
 
-def fill(template: Template, title: str, body: str) -> Filled:
+def require_text(template: Template) -> None:
+    """Refuse a template whose text only Emacs can produce."""
+    if template.body_kind not in {"string", "nil"}:
+        raise TemplateError(
+            f"template {template.key!r} builds its text from a "
+            f"{template.body_kind}, which cannot be filled or marked from the "
+            f"command line; capture interactively, without -m, --date, --tag "
+            f"or the todo template"
+        )
+
+
+def fill(template: Template, title: str, body: str, *, roam: bool = True) -> Filled:
     """Splice ``title`` and ``body`` into ``template``'s body string.
 
     The first ``%^{...}`` prompt receives the title; any further ``%^{...}``
@@ -374,9 +385,15 @@ def fill(template: Template, title: str, body: str) -> Filled:
     ``search-forward`` for ``%?`` that honours no escaping, so the marker is
     re-emitted immediately before the body: Org consumes that one and a
     literal ``%?`` inside the user's text survives.
+
+    ``roam`` says whether org-roam does the capture.  A plain org-capture
+    expands the text once instead of :data:`ROUNDS` times, and leaves
+    ``${...}`` alone.
     """
-    check_expandable(title, "title")
-    check_expandable(body, "body")
+    rounds = ROUNDS if roam else 1
+    if roam:
+        check_expandable(title, "title")
+        check_expandable(body, "body")
 
     source = template.effective_body()
     warnings: list[str] = []
@@ -397,17 +414,17 @@ def fill(template: Template, title: str, body: str) -> Filled:
                 f"run 'commit' without -m to capture interactively"
             )
         if not title_used:
-            spans.append((match.start(), match.end(), escape(title)))
+            spans.append((match.start(), match.end(), escape(title, rounds)))
             title_used = True
         else:
             name = (braces or "").split("|")[0] or "prompt"
             warnings.append(f"left template prompt {name!r} empty")
             spans.append((match.start(), match.end(), ""))
 
-    payload = escape(body) if body else ""
+    payload = escape(body, rounds) if body else ""
     if not title_used:
         # No prompt in the template: the title leads the body instead.
-        payload = "\n\n".join(part for part in (escape(title), payload) if part)
+        payload = "\n\n".join(part for part in (escape(title, rounds), payload) if part)
 
     marker = "%?"
     at = source.find(marker)

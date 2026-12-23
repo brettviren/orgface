@@ -281,6 +281,15 @@ SETTINGS: tuple[Setting, ...] = (
         "org-roam topic 'note' captures into; -T/--topic overrides it.",
     ),
     Setting(
+        "todo_file",
+        "todo",
+        "file",
+        "ORGFACE_TODO_FILE",
+        "~/org/todo.org",
+        parse_path,
+        "Org file 'todo' captures into; created if it does not exist.",
+    ),
+    Setting(
         "pager",
         "log",
         "pager",
@@ -485,6 +494,7 @@ class Config:
     roam_directory: Path | None = None
     dailies_directory: str | None = None
     note_topic: str = "Context Notes"
+    todo_file: Path | None = None
     pager: str | None = None
     store_backend: str = "sqlite"
     store_database: Path | None = None
@@ -513,6 +523,13 @@ class Config:
         values = {s.name: getattr(self, s.name) for s in SETTINGS}
         values[EMBED] = [service.values() for service in self.embed]
         return values
+
+
+def todo_file(config: Config) -> Path:
+    """The file TODOs are kept in, which a configuration can leave empty."""
+    if config.todo_file is None:
+        raise ConfigError("todo.file is empty; set it to an org file")
+    return config.todo_file
 
 
 def _toml_value(setting: Setting, value: Any) -> str | None:

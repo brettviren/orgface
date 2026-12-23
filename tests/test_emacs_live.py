@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import tempfile
 import time
 from pathlib import Path
@@ -25,7 +26,7 @@ import pytest
 
 from orgface import context, elisp
 from orgface.config import Config
-from orgface.emacs import Emacs
+from orgface.emacs import DaemonError, Emacs
 from orgface.templates import Template, fill
 
 pytestmark = pytest.mark.emacs
@@ -217,6 +218,81 @@ class TestCommit:
         note = _only_note(daily)
         assert "* Just a title" in note
         assert "And a body." in note
+
+
+class TestCaptureFile:
+    """``org todo``: a dailies template captured into an ordinary file."""
+
+    TEMPLATE = Template("d", "default", "entry", TEMPLATE_BODY)
+
+    def _capture(self, emacs, path, title, body=""):
+        text = fill(self.TEMPLATE, title, body, roam=False).text
+        return emacs.capture_file(path, "d", text)
+
+    def test_appends_without_making_a_node(self, workspace, tmp_path):
+        emacs, daily = workspace
+        path = tmp_path / "todo.org"
+        path.write_text("#+title: To do\n\n* TODO Old\n** Child\n", encoding="utf-8")
+        assert self._capture(emacs, path, "New", "Soon.") == {"file": str(path)}
+
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith("#+title: To do\n\n* TODO Old\n** Child\n* New\n")
+        assert "Soon." in text and "%T" not in text
+        assert ":ID:" not in text
+        assert list(daily.glob("*.org")) == []
+
+    def test_creates_the_file_and_its_directory(self, workspace, tmp_path):
+        emacs, _ = workspace
+        path = tmp_path / "new" / "todo.org"
+        self._capture(emacs, path, "First")
+        assert path.read_text(encoding="utf-8").startswith("* First\n")
+
+    def test_keeps_edits_made_since_the_last_capture(self, workspace, tmp_path):
+        """The daemon still holds the buffer; it must not ask, or win."""
+        emacs, _ = workspace
+        path = tmp_path / "todo.org"
+        self._capture(emacs, path, "First")
+        path.write_text("* DONE First, edited elsewhere\n", encoding="utf-8")
+        os.utime(path, (time.time() + 5, time.time() + 5))
+        self._capture(emacs, path, "Second")
+        text = path.read_text(encoding="utf-8")
+        assert "* DONE First, edited elsewhere\n* Second\n" in text
+
+    def test_a_file_locked_by_another_emacs_is_an_error(self, workspace, tmp_path):
+        emacs, _ = workspace
+        path = tmp_path / "todo.org"
+        path.write_text("* TODO Old\n", encoding="utf-8")
+        # A lock as Emacs writes it, held by a live process: this one.
+        (tmp_path / ".#todo.org").symlink_to(
+            f"someone@{socket.gethostname()}.{os.getpid()}"
+        )
+        with pytest.raises(DaemonError, match="unsaved changes in another Emacs"):
+            self._capture(emacs, path, "New")
+        assert path.read_text(encoding="utf-8") == "* TODO Old\n"
+
+    def test_a_daemon_with_an_older_bootstrap_is_updated(self, workspace, tmp_path):
+        emacs, _ = workspace
+        emacs.eval(
+            "(progn (setq orgface-version \"3\") (fmakunbound 'orgface-capture-file))"
+        )
+        self._capture(emacs, tmp_path / "todo.org", "First")
+        assert (tmp_path / "todo.org").exists()
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "100% done, Literal %t stays",
+            "Elisp %(shell) stays",
+            r"Escaped \%t and C:\path stay",
+            "Shell ${HOME} stays",
+        ],
+    )
+    def test_user_text_survives_verbatim(self, workspace, tmp_path, text):
+        """One round of expansion here, not org-roam's two."""
+        emacs, _ = workspace
+        path = tmp_path / "todo.org"
+        self._capture(emacs, path, "Title", text)
+        assert text in path.read_text(encoding="utf-8")
 
 
 class TestNote:

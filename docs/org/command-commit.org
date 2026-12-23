@@ -85,6 +85,7 @@ them. Your own text is escaped so that it cannot be — see
 
 * Related
 
+- [[file:command-todo.org][org todo]] :: the same command with =-t todo= implied, into one file.
 - [[file:command-note.org][org note]] :: the same shape of entry, filed under a topic with its context.
 - [[file:command-log.org][org log]] :: reading entries back.
 - [[file:emacs-daemon.org][The Emacs daemon]] :: what does the writing.

@@ -1,9 +1,9 @@
 #+title: org visit
 #+filetags: :command:user:capture:
-#+summary: Open a daily note or a topic in Emacs, without waiting for you.
+#+summary: Open a daily note, a topic or the todo file in Emacs, without waiting for you.
 #+audience: user
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/orgface/commands/visit.py
 
 Open a note in Emacs, in a frame of its own, without waiting for you to
@@ -13,28 +13,31 @@ close it.
 org visit                # today's daily note
 org visit yesterday      # a daily note by date
 org visit 3 days ago     # dates need no quoting
+org visit todo           # the file 'org todo' writes
 org visit -T             # the topic 'note' captures into
 org visit -T "Work Log"  # a topic by title
 #+end_src
 
 Without =-T= the arguments are a date, in the same free-form spelling
-[[file:command-log.org][org log]] takes. With =-T= they are an org-roam [[file:note-topics.org][topic]] title instead, taken
+[[file:command-log.org][org log]] takes. The one exception is the word =todo=, which opens the file named by
+=todo.file=, where [[file:command-todo.org][org todo]] puts its entries. With =-T= they are an org-roam [[file:note-topics.org][topic]] title instead, taken
 as =note -T= takes it, defaulting to =note.topic=.
 
 * A note that does not exist is reported
 
-Either way, a missing note is reported rather than created. Visiting is
+In every case, a missing file is reported rather than created. Visiting is
 reading; creating is [[file:command-commit.org][commit]]'s or [[file:command-note.org][note]]'s job, and quietly conflating the
 two would make a typo in a date into a new file.
 
 * What needs the daemon
 
 Finding a topic means asking org-roam's database, so =visit -T= needs the
-[[file:emacs-daemon.org][daemon]]. Visiting a daily note does not need it to *find* the file — only
-to open it.
+[[file:emacs-daemon.org][daemon]]. Visiting a daily note or the todo file does not need it to
+*find* the file — only to open it.
 
 * Related
 
 - [[file:date-spellings.org][Date spellings]] :: what a date argument may look like.
+- [[file:command-todo.org][org todo]] :: what writes the todo file.
 - [[file:note-topics.org][Note topics]] :: what =-T= names.
 - [[file:emacs-daemon.org][The Emacs daemon]] :: what opens the frame.

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Brett Viren <brett.viren@gmail.com>
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""``org visit`` -- open an org-roam daily or topic note in Emacs."""
+"""``org visit`` -- open a daily note, a topic or the todo file in Emacs."""
 
 from __future__ import annotations
 
@@ -12,12 +12,16 @@ import click
 
 from .. import dailies, dates
 from ..cli import Context, pass_context
+from ..config import ConfigError, todo_file
 from ..emacs import DaemonError, Emacs
 from ..locations import LocationError, resolve
 
+#: The argument that means the todo file and not a date.
+TODO = "todo"
+
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
-@click.argument("words", nargs=-1, metavar="[DATE]...")
+@click.argument("words", nargs=-1, metavar="[DATE|todo]...")
 @click.option(
     "-T",
     "--topic",
@@ -28,17 +32,23 @@ from ..locations import LocationError, resolve
 )
 @pass_context
 def visit(ctx: Context, words: tuple[str, ...], as_topic: bool) -> None:
-    """Visit an org-roam daily note in Emacs.
+    """Visit an org-roam daily note, or the todo file, in Emacs.
 
     DATE is a free-form date such as 'today' (the default), 'yesterday',
-    'last week', or 260801. With -T the arguments name an org-roam topic
+    'last week', or 260801. The word 'todo' instead opens the file that
+    `todo` captures into, the configured todo.file. With -T the arguments name an org-roam topic
     instead, as `note -T` takes it, and default to the configured
-    note.topic. If the note exists it is opened via emacsclient; otherwise
+    note.topic. If the file exists it is opened via emacsclient; otherwise
     nothing is opened and a message is printed instead.
     """
     spec = " ".join(words)
     emacs = Emacs(ctx.config)
-    finder = _topic_note if as_topic else _daily_note
+    if as_topic:
+        finder = _topic_note
+    elif spec == TODO:
+        finder = _todo_file
+    else:
+        finder = _daily_note
     path = finder(ctx, emacs, spec)
 
     try:
@@ -62,6 +72,18 @@ def _daily_note(ctx: Context, emacs: Emacs, spec: str) -> Path:
     path = dailies.daily_path(locations.dailies_path, day)
     if not path.is_file():
         click.echo(f"no daily note for {day.isoformat()}: {path}", err=True)
+        raise SystemExit(1)
+    return path
+
+
+def _todo_file(ctx: Context, emacs: Emacs, spec: str) -> Path:
+    """The configured todo file, which must exist."""
+    try:
+        path = todo_file(ctx.config)
+    except ConfigError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not path.is_file():
+        click.echo(f"no todo file: {path}", err=True)
         raise SystemExit(1)
     return path
 

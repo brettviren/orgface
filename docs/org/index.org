@@ -40,6 +40,7 @@ plain inventory.
 
 - [[file:daily-notes.org][Daily notes]] :: the file for a date, and the entries in it.
 - [[file:command-commit.org][org commit]] :: record an entry, in the style of =git commit=.
+- [[file:command-todo.org][org todo]] :: record a TODO in one file for the agenda.
 - [[file:command-note.org][org note]] :: record one with its context, under a topic.
 - [[file:note-context.org][Note context]] :: the where and when a note records.
 - [[file:note-topics.org][Note topics]] :: the org-roam node entries are filed under.

@@ -105,6 +105,9 @@ dailies_directory = "daily/"      # ORGFACE_DAILIES_DIRECTORY
 [note]
 topic = "Context Notes"           # ORGFACE_NOTE_TOPIC
 
+[todo]
+file = "~/org/todo.org"           # ORGFACE_TODO_FILE
+
 [log]
 pager = "less"                    # ORGFACE_PAGER
 

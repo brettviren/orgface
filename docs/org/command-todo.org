@@ -1,0 +1,51 @@
+#+title: org todo
+#+filetags: :command:user:capture:
+#+summary: Record a TODO in a single file that org-agenda can check quickly.
+#+audience: user
+#+status: current
+#+updated: 2026-12-23
+#+source: src/orgface/commands/todo.py
+#+source: src/orgface/commands/commit.py
+
+Record a TODO, as [[file:command-commit.org][org commit]] =-t todo= does, but in one file rather than in
+today's daily note.
+
+#+begin_src sh
+org todo -m "Ship it"
+org todo --date "next friday" --tag work,urgent -m "Ship it" -m "Soon."
+#+end_src
+
+Org-agenda slows down as the set of files it checks grows, and TODOs in
+daily notes would add a file a day. Kept together they need one entry:
+
+#+begin_src emacs-lisp
+(add-to-list 'org-agenda-files "~/org/todo.org")
+#+end_src
+
+* Where it goes
+
+To the end of the file named by =todo.file= in the [[file:configuration.org][configuration]],
+=~/org/todo.org= by default. It is created if it does not exist.
+
+The file is written by a plain org capture and not an org-roam one, so it is
+not given an =ID= and does not become a node.
+
+If another Emacs has unsaved changes to the file, nothing is written and the
+command says so. Save there and try again.
+
+Open it with [[file:command-visit.org][org visit]] =todo=.
+
+* Options
+
+They are those of [[file:command-commit.org][org commit]], with two differences:
+
+- =-t= :: replaces the implied =-t todo=. The template supplies the text only;
+  the entry still goes to the todo file.
+- no =-m= :: opens an interactive capture already marked =TODO=, and =--date=
+  and =--tag= may be given with it.
+
+* Related
+
+- [[file:command-commit.org][org commit]] :: the same, into the daily note.
+- [[file:capture-templates.org][Capture templates]] :: what =-t= chooses from.
+- [[file:configuration.org][Configuration]] :: =todo.file=.

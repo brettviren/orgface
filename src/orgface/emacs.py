@@ -37,6 +37,8 @@ def _brief(argv: Sequence[str]) -> str:
     return text if len(text) <= _SHOWN else text[:_SHOWN] + "..."
 
 BOOTSTRAP = Path(__file__).with_name("bootstrap.el")
+#: The `orgface-version' of bootstrap.el, so a daemon with another is reloaded.
+BOOTSTRAP_VERSION = "4"
 #: Elisp for `orgface convert`, loaded when it is first needed.
 CONVERT = Path(__file__).with_name("convert.el")
 #: The `orgface-convert-version' of convert.el, so a daemon with another is reloaded.
@@ -163,10 +165,12 @@ class Emacs:
     def _wrap(self, form: str) -> str:
         """Bootstrap on demand, reset the idle timer, then evaluate FORM."""
         load = elisp.quote_string(str(BOOTSTRAP))
+        version = elisp.quote_string(BOOTSTRAP_VERSION)
         lifetime = "nil" if self.config.lifetime is None else str(self.config.lifetime)
         return (
             "(progn"
-            f" (unless (featurep 'orgface-bootstrap) (load {load} nil t))"
+            f" (unless (equal (bound-and-true-p orgface-version) {version})"
+            f" (load {load} nil t))"
             f" (orgface-touch {lifetime})"
             f" {form})"
         )
@@ -201,6 +205,12 @@ class Emacs:
     def commit(self, keys: str, body: str) -> dict[str, Any]:
         """Capture BODY into today's daily note via template KEYS."""
         return self.eval_json(elisp.call("orgface-commit", keys, body))
+
+    def capture_file(self, path: Path, keys: str, body: str) -> dict[str, Any]:
+        """Capture BODY into the org file PATH via dailies template KEYS."""
+        return self.eval_json(
+            elisp.call("orgface-capture-file", str(path.absolute()), keys, body)
+        )
 
     def note(self, topic: str, body: str) -> dict[str, Any]:
         """Capture BODY into the org-roam topic TOPIC, creating it if new."""
@@ -317,6 +327,20 @@ class Emacs:
         """Hand the terminal (or a new frame) to an interactive dailies capture."""
         self._interactive(
             elisp.call("orgface-capture-interactive", keys or ""), gui=gui
+        )
+
+    def capture_file_interactive(
+        self, path: Path, keys: str, body: str = "", gui: bool = False
+    ) -> None:
+        """Hand the terminal (or a new frame) to a capture into the file PATH.
+
+        An empty BODY leaves the template's own text.
+        """
+        self._interactive(
+            elisp.call(
+                "orgface-capture-file-interactive", str(path.absolute()), keys, body
+            ),
+            gui=gui,
         )
 
     def note_interactive(self, topic: str, body: str, gui: bool = False) -> None:

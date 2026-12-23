@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -16,69 +18,76 @@ from ..cli import Context, pass_context
 from ..emacs import DaemonError, Emacs
 
 
+def capture_options(default: str) -> Callable[[Callable], Callable]:
+    """The options of ``commit``, shared with commands that capture like it.
+
+    DEFAULT says in the help which template is used without ``-t``.
+    """
+    options = [
+        click.option(
+            "-m",
+            "--message",
+            "messages",
+            metavar="TEXT",
+            multiple=True,
+            help="Entry text. The first -m is the title, later ones form the body. "
+            "Without any -m an interactive capture is opened instead.",
+        ),
+        click.option(
+            "-t",
+            "--template",
+            "template_spec",
+            metavar="SPEC",
+            help="Dailies capture template to use, named by its key, its 0-based "
+            f"index, or its description. Defaults to {default}. The built-in "
+            "'todo' is the first template with its headline marked TODO.",
+        ),
+        click.option(
+            "--date",
+            "date_spec",
+            metavar="WHEN",
+            help="A date, absolute or relative: '2026-12-01', 'friday', 'dec 25 3pm', "
+            "'tomorrow', 'in 3 days', '+2d'. With the 'todo' template it is the "
+            "DEADLINE; with any other it is a reference date, an inactive timestamp.",
+        ),
+        click.option(
+            "--tag",
+            "tag_specs",
+            metavar="TAG",
+            multiple=True,
+            help="Add TAG to the headline, whatever the template. One tag, or several "
+            "separated by commas or colons ('a,b', 'a:b'); may be given more than once.",
+        ),
+        click.option(
+            "--list-templates",
+            is_flag=True,
+            help="List the dailies capture templates the daemon offers and exit.",
+        ),
+        click.option(
+            "--dry-run",
+            is_flag=True,
+            help="Print the capture text that would be handed to Emacs and exit.",
+        ),
+        click.option(
+            "--gui",
+            is_flag=True,
+            help="Open an interactive capture in a new GUI frame rather than the tty.",
+        ),
+        click.option("-q", "--quiet", is_flag=True, help="Suppress the success summary."),
+    ]
+
+    def decorate(command: Callable) -> Callable:
+        for option in reversed(options):
+            command = option(command)
+        return command
+
+    return decorate
+
+
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
-@click.option(
-    "-m",
-    "--message",
-    "messages",
-    metavar="TEXT",
-    multiple=True,
-    help="Entry text. The first -m is the title, later ones form the body. "
-    "Without any -m an interactive capture is opened instead.",
-)
-@click.option(
-    "-t",
-    "--template",
-    "template_spec",
-    metavar="SPEC",
-    help="Dailies capture template to use, named by its key, its 0-based "
-    "index, or its description. Defaults to the first template. The built-in "
-    "'todo' is the first template with its headline marked TODO.",
-)
-@click.option(
-    "--date",
-    "date_spec",
-    metavar="WHEN",
-    help="A date, absolute or relative: '2026-12-01', 'friday', 'dec 25 3pm', "
-    "'tomorrow', 'in 3 days', '+2d'. With the 'todo' template it is the "
-    "DEADLINE; with any other it is a reference date, an inactive timestamp.",
-)
-@click.option(
-    "--tag",
-    "tag_specs",
-    metavar="TAG",
-    multiple=True,
-    help="Add TAG to the headline, whatever the template. One tag, or several "
-    "separated by commas or colons ('a,b', 'a:b'); may be given more than once.",
-)
-@click.option(
-    "--list-templates",
-    is_flag=True,
-    help="List the dailies capture templates the daemon offers and exit.",
-)
-@click.option(
-    "--dry-run",
-    is_flag=True,
-    help="Print the capture text that would be handed to Emacs and exit.",
-)
-@click.option(
-    "--gui",
-    is_flag=True,
-    help="Open an interactive capture in a new GUI frame rather than the tty.",
-)
-@click.option("-q", "--quiet", is_flag=True, help="Suppress the success summary.")
+@capture_options(default="the first template")
 @pass_context
-def commit(
-    ctx: Context,
-    messages: tuple[str, ...],
-    template_spec: str | None,
-    date_spec: str | None,
-    tag_specs: tuple[str, ...],
-    list_templates: bool,
-    dry_run: bool,
-    gui: bool,
-    quiet: bool,
-) -> None:
+def commit(ctx: Context, **options: Any) -> None:
     """Record an entry in today's daily note, in the style of git commit.
 
     The first -m becomes the entry title and any further -m options become
@@ -90,6 +99,23 @@ def commit(
 
         org commit -t todo --date "next friday" --tag work,urgent -m "Ship it"
     """
+    capture(ctx, **options)
+
+
+def capture(
+    ctx: Context,
+    *,
+    messages: tuple[str, ...],
+    template_spec: str | None,
+    date_spec: str | None,
+    tag_specs: tuple[str, ...],
+    list_templates: bool,
+    dry_run: bool,
+    gui: bool,
+    quiet: bool,
+    file: Path | None = None,
+) -> None:
+    """Carry out :func:`capture_options`, into FILE or else today's note."""
     emacs = Emacs(ctx.config)
 
     try:
@@ -104,6 +130,16 @@ def commit(
         if not messages:
             if dry_run:
                 raise click.UsageError("--dry-run needs at least one -m")
+            if file is not None:
+                template, todo = tmpl.resolve(_templates(emacs), template_spec)
+                text = ""
+                if todo or when or tags:
+                    tmpl.require_text(template)
+                    text = tmpl.decorate(
+                        template, todo=todo, when=when, tags=tags
+                    ).effective_body()
+                emacs.capture_file_interactive(file, template.key, text, gui=gui)
+                return
             if when or tags:
                 raise click.UsageError("--date and --tag need at least one -m")
             keys = None
@@ -116,20 +152,16 @@ def commit(
             return
 
         template, todo = tmpl.resolve(_templates(emacs), template_spec)
-        if template.body_kind not in {"string", "nil"}:
-            raise click.ClickException(
-                f"template {template.key!r} builds its text from a "
-                f"{template.body_kind}, which cannot be filled from the "
-                f"command line; run 'commit' without -m to capture "
-                f"interactively"
-            )
+        tmpl.require_text(template)
 
         title = messages[0].strip()
         if not title:
             raise click.ClickException("the first -m must not be empty")
-        body = tmpl.join_body(messages[1:])
         filled = tmpl.fill(
-            tmpl.decorate(template, todo=todo, when=when, tags=tags), title, body
+            tmpl.decorate(template, todo=todo, when=when, tags=tags),
+            title,
+            tmpl.join_body(messages[1:]),
+            roam=file is None,
         )
 
         for warning in filled.warnings:
@@ -139,7 +171,10 @@ def commit(
             click.echo(filled.text)
             return
 
-        result = emacs.commit(template.key, filled.text)
+        if file is not None:
+            result = emacs.capture_file(file, template.key, filled.text)
+        else:
+            result = emacs.commit(template.key, filled.text)
     except (tmpl.TemplateError, dates.DateError) as exc:
         raise click.ClickException(str(exc)) from exc
     except DaemonError as exc:
