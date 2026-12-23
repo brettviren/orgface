@@ -5,10 +5,15 @@
 
 from __future__ import annotations
 
+import logging
+import threading
+
 import click
 
 from ..cli import Context, pass_context
 from . import HELP
+
+log = logging.getLogger(__name__)
 
 
 def _provider(ctx: Context):
@@ -18,16 +23,37 @@ def _provider(ctx: Context):
     kept one sqlite connection for its lifetime would serialise every
     request behind it, and would go on holding a file the user may want
     to move.
+
+    Each is brought up to date with the org files first, by one request at
+    a time so that several arriving together do not all do the same work.
     """
-    from ..storage import StorageError, open_store
+    from ..storage import StorageError, open_store, refresh
+
+    refreshing = threading.Lock()
 
     def provide():
         try:
-            return open_store(ctx.config)
+            store = open_store(ctx.config)
         except StorageError as exc:
             raise click.ClickException(str(exc)) from exc
+        try:
+            with refreshing:
+                refresh(ctx.config, store)
+        except StorageError as exc:
+            log.warning("%s", exc)
+        return store
 
     return provide
+
+
+def _editable(ctx: Context) -> bool:
+    """Whether the configured store takes edits, without opening it."""
+    from ..storage import StorageError, backend
+
+    try:
+        return backend(ctx.config).editable
+    except StorageError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @click.command(context_settings=HELP)
@@ -44,14 +70,15 @@ def serve(ctx: Context, host: str, port: int, schema: bool) -> None:
 
     The same operations `org store` and `org search` offer, as a typed
     JSON API. `org mcp` derives its tools from this, so the two cannot
-    describe different things.
+    describe different things. A store that is an index of org files, as
+    the default one is, offers no operations that edit documents.
 
     It binds to localhost and has no authentication: this is for local
     tools, not for exposing your notes to a network.
     """
     from org_store.api import create_app
 
-    app = create_app(_provider(ctx))
+    app = create_app(_provider(ctx), editable=_editable(ctx))
 
     if schema:
         import json
@@ -83,7 +110,7 @@ def mcp(ctx: Context, list_tools: bool) -> None:
     """
     from org_store.mcp import create_server
 
-    server = create_server(_provider(ctx))
+    server = create_server(_provider(ctx), editable=_editable(ctx))
 
     if list_tools:
         import anyio

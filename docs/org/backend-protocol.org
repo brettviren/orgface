@@ -1,9 +1,9 @@
 #+title: The backend protocol
 #+filetags: :reference:developer:store:
-#+summary: The nine methods a backend implements, and the ones left out on purpose.
+#+summary: The methods a backend implements, and the ones left out on purpose.
 #+audience: developer
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/store.py
 #+source: src/org_store/backends/__init__.py
 
@@ -16,6 +16,8 @@ protocol is small on purpose.
 - The rest of CRUD :: =read_document(doc_id)=,
   =replace_document(doc_id, doc)=, =delete_document(doc_id)=,
   =list_documents()=.
+- =place_document(doc_id, doc)= :: store a copy under exactly that id, over
+  whatever is there. For following and copying, where the id is settled.
 - =content_hash(doc_id)= :: the [[file:content-hash.org][digest]] sync compares.
 
 =allocate_id= is separate from =create_document= because
@@ -44,7 +46,8 @@ boundary.
 
 Backends are entries in a table: name, how to open it, which configuration
 setting locates it, its default location under the state directory,
-whether it needs an Emacs, and a summary. Adding a backend is that entry
+whether it needs an Emacs, whether its documents may be edited, and a
+summary. Adding a backend is that entry
 plus the module.
 
 * Related

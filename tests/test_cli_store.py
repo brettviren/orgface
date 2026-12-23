@@ -44,7 +44,7 @@ def add(runner, source: Path, *args: str) -> str:
 def test_help_without_arguments(runner, env) -> None:
     """No arguments prints help, as every other group in this app does."""
     result = runner.invoke(main, ["store"])
-    assert "Create, read, update and delete" in result.output
+    assert "Look in the store, and fill it" in result.output
     assert result.exit_code == runner.invoke(main, ["config"]).exit_code
 
 
@@ -253,7 +253,16 @@ def test_unknown_node(runner, env, source) -> None:
     assert "no node" in result.output
 
 
-def test_rm_node_warns_that_refs_move(runner, env, source) -> None:
+def test_rm_node_is_refused_by_an_index(runner, env, source) -> None:
+    add(runner, source, "--id", "fixture.org")
+    result = runner.invoke(main, ["store", "rm-node", "fixture.org", "organy"])
+    assert result.exit_code != 0
+    assert "edit the org file" in result.output
+
+
+def test_rm_node_warns_that_refs_move(runner, tmp_path, monkeypatch, source) -> None:
+    monkeypatch.setenv("ORGFACE_STORE_BACKEND", "orgfs")
+    monkeypatch.setenv("ORGFACE_STORE_DIRECTORY", str(tmp_path / "notes"))
     add(runner, source, "--id", "fixture.org")
     shown = runner.invoke(main, ["store", "show", "fixture.org", "--json"])
     ref = json.loads(shown.output)["contents"][0]["ref"]

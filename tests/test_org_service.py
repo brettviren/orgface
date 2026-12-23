@@ -7,11 +7,29 @@ from __future__ import annotations
 
 import pytest
 
+from org_store.backends import SqliteStore
 from org_store.model import OrgDocument, walk
 from org_store.refs import compute_ref
 from org_store.service import OrgStore
 from org_store.text import node_text, plain_text
 from org_store.store import DocumentNotFound, NodeNotFound
+
+
+class Editable(SqliteStore):
+    """A backend that takes edits and keeps exactly what it is given."""
+
+    editable = True
+
+
+@pytest.fixture
+def files(tmp_path) -> OrgStore:
+    with Editable(tmp_path / "editable.sqlite") as opened:
+        yield OrgStore(opened)
+
+
+@pytest.fixture
+def kept(files: OrgStore, fixture_json: dict) -> str:
+    return files.create(fixture_json, path_hint="fixture.org")
 
 
 def test_create_assigns_our_own_refs(store: OrgStore, fixture_json: dict) -> None:
@@ -58,7 +76,7 @@ def test_read_write_delete(store: OrgStore, fixture_json: dict) -> None:
 
 
 def test_replace_keeps_the_id_and_reassigns_refs(
-    store: OrgStore, stored: str
+    files: OrgStore, kept: str
 ) -> None:
     replacement = OrgDocument.model_validate(
         {
@@ -68,16 +86,16 @@ def test_replace_keeps_the_id_and_reassigns_refs(
             ],
         }
     )
-    store.replace(stored, replacement)
-    read = store.read(stored)
+    files.replace(kept, replacement)
+    read = files.read(kept)
     assert read.properties.title == ["Replaced"]
-    assert read.contents[0].ref == compute_ref(stored, (0,))
+    assert read.contents[0].ref == compute_ref(kept, (0,))
 
 
-def test_hash_is_stable_across_a_rewrite(store: OrgStore, stored: str) -> None:
-    before = store.hash(stored)
-    store.replace(stored, store.read(stored))
-    assert store.hash(stored) == before
+def test_hash_is_stable_across_a_rewrite(files: OrgStore, kept: str) -> None:
+    before = files.hash(kept)
+    files.replace(kept, files.read(kept))
+    assert files.hash(kept) == before
 
 
 def test_read_node(store: OrgStore, stored: str) -> None:
@@ -91,29 +109,29 @@ def test_read_unknown_node(store: OrgStore, stored: str) -> None:
 
 
 def test_update_node_returns_the_ref_it_now_has(
-    store: OrgStore, stored: str
+    files: OrgStore, kept: str
 ) -> None:
     """Refs name positions, so an edit can rename what it just wrote."""
-    target = store.read(stored).contents[0]
-    new_ref = store.update_node(
-        stored,
+    target = files.read(kept).contents[0]
+    new_ref = files.update_node(
+        kept,
         target.ref,
         {"$$data_type": "org-node", "type": "quote-block", "contents": ["new"]},
     )
-    written = store.read_node(stored, new_ref)
+    written = files.read_node(kept, new_ref)
     assert written.type == "quote-block"
     assert written.contents == ["new"]
 
 
 def test_update_node_accepts_a_raw_dict_of_any_type(
-    store: OrgStore, stored: str
+    files: OrgStore, kept: str
 ) -> None:
-    """A dict is routed through the union, not stored as a generic blob."""
+    """A dict is routed through the union, not kept as a generic blob."""
     from org_store.model import SrcBlockNode
 
-    target = store.read(stored).contents[0]
-    ref = store.update_node(
-        stored,
+    target = files.read(kept).contents[0]
+    ref = files.update_node(
+        kept,
         target.ref,
         {
             "$$data_type": "org-node",
@@ -121,35 +139,35 @@ def test_update_node_accepts_a_raw_dict_of_any_type(
             "properties": {"language": "sh", "value": "echo hi\n"},
         },
     )
-    written = store.read_node(stored, ref)
+    written = files.read_node(kept, ref)
     assert isinstance(written, SrcBlockNode)
     assert written.properties.language == "sh"
 
 
-def test_update_unknown_node(store: OrgStore, stored: str) -> None:
+def test_update_unknown_node(files: OrgStore, kept: str) -> None:
     with pytest.raises(NodeNotFound):
-        store.update_node(stored, "orgmissing", {"type": "paragraph"})
+        files.update_node(kept, "orgmissing", {"type": "paragraph"})
 
 
-def test_delete_node_removes_it(store: OrgStore, stored: str) -> None:
-    before = len(list(walk(store.read(stored))))
-    doomed = store.read(stored).contents[0]
-    store.delete_node(stored, doomed.ref)
-    assert len(list(walk(store.read(stored)))) < before
+def test_delete_node_removes_it(files: OrgStore, kept: str) -> None:
+    before = len(list(walk(files.read(kept))))
+    doomed = files.read(kept).contents[0]
+    files.delete_node(kept, doomed.ref)
+    assert len(list(walk(files.read(kept)))) < before
 
 
-def test_delete_node_reassigns_later_refs(store: OrgStore, stored: str) -> None:
+def test_delete_node_reassigns_later_refs(files: OrgStore, kept: str) -> None:
     """Removing a node shifts its siblings, so their refs must change."""
-    contents = store.read(stored).contents
+    contents = files.read(kept).contents
     later_ref_before = contents[1].ref
-    store.delete_node(stored, contents[0].ref)
-    assert store.read(stored).contents[0].ref != later_ref_before
-    assert store.read(stored).contents[0].ref == compute_ref(stored, (0,))
+    files.delete_node(kept, contents[0].ref)
+    assert files.read(kept).contents[0].ref != later_ref_before
+    assert files.read(kept).contents[0].ref == compute_ref(kept, (0,))
 
 
-def test_delete_unknown_node(store: OrgStore, stored: str) -> None:
+def test_delete_unknown_node(files: OrgStore, kept: str) -> None:
     with pytest.raises(NodeNotFound):
-        store.delete_node(stored, "orgmissing")
+        files.delete_node(kept, "orgmissing")
 
 
 def test_index_is_recomputed_not_read_back(store: OrgStore, stored: str) -> None:

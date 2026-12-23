@@ -46,7 +46,27 @@ def test_finds_a_heading(runner, stocked) -> None:
 def test_no_matches_exits_nonzero(runner, stocked) -> None:
     result = runner.invoke(main, ["search", "nothingwhatsoever"])
     assert result.exit_code == 1
-    assert "no matches" in result.output
+    assert "no matches (the store has 2 documents)" in result.output
+
+
+def test_no_matches_counts_a_single_document(
+    tmp_path, monkeypatch, runner
+) -> None:
+    monkeypatch.setenv("ORGFACE_STORE_DATABASE", str(tmp_path / "one.sqlite"))
+    source = str(DATA / "fixture.ox-json.json")
+    assert runner.invoke(main, ["store", "add", source]).exit_code == 0
+    result = runner.invoke(main, ["search", "nothingwhatsoever"])
+    assert result.exit_code == 1
+    assert "(the store has 1 document)" in result.output
+
+
+def test_no_matches_says_when_the_store_is_empty(
+    tmp_path, monkeypatch, runner
+) -> None:
+    monkeypatch.setenv("ORGFACE_STORE_DATABASE", str(tmp_path / "none.sqlite"))
+    result = runner.invoke(main, ["search", "anything"])
+    assert result.exit_code == 1
+    assert "the store is empty" in result.output
 
 
 def test_scope(runner, stocked) -> None:

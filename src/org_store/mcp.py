@@ -22,7 +22,7 @@ from .api import StoreProvider, create_app
 SERVER_NAME = "org-store"
 
 INSTRUCTIONS = """\
-Read, edit and search a store of org-mode documents.
+Read and search a store of org-mode documents. {writing}
 
 A document is addressed by its id, which `list_documents` reports. Within
 a document each node -- a heading, a paragraph, a source block -- has a
@@ -38,13 +38,24 @@ punctuation and maths need no escaping. Set `semantic` to match by
 meaning instead; that only finds what `embed` has covered.
 """
 
+#: What is said of writing, for a store that allows it and one that does not.
+EDITABLE = "Documents can also be created, edited and deleted."
+READ_ONLY = """\
+It is an
+index of org files and is read-only: a document's id is usually the path of
+its file, so to change the document, edit that file."""
 
-def create_server(provider: StoreProvider, name: str = SERVER_NAME):
+
+def create_server(
+    provider: StoreProvider, name: str = SERVER_NAME, editable: bool = True
+):
     """Build the MCP server over the store PROVIDER opens."""
     from fastmcp import FastMCP
 
     return FastMCP.from_fastapi(
-        app=create_app(provider, title=name),
+        app=create_app(provider, title=name, editable=editable),
         name=name,
-        instructions=INSTRUCTIONS,
+        instructions=INSTRUCTIONS.format(
+            writing=EDITABLE if editable else READ_ONLY
+        ),
     )

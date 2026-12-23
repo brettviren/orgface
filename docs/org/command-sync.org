@@ -3,25 +3,43 @@
 #+summary: Copy documents from one store to another, in the direction you name.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/sync.py
 #+source: tests/test_org_sync.py
 
-Copy documents between the configured store and another one. The commonest
-use is keeping a [[file:backend-sqlite.org][sqlite store]], for its search, alongside the
-[[file:backend-orgfs.org][org files]] you actually edit.
+Copy documents between the configured store and another one, to export
+them or to change backend.
+
+It is /not/ how to keep the default store up to date with your org files,
+which it [[file:command-store.org][does by itself]], nor how to
+[[file:several-machines.org][share it between machines]].
 
 #+begin_src sh
-org store sync orgfs:~/org              # configured store -> those files
-org store sync orgfs:~/org --pull       # those files -> configured store
-org store sync orgfs:~/org --dry-run    # say what would change
-org store sync orgfs:~/org --prune      # also delete what the source lacks
+org store sync orgfs:~/copy             # configured store -> those files
+org store sync orgfs:~/copy --pull      # those files -> configured store
+org store sync orgfs:~/copy --dry-run   # say what would change
+org store sync orgfs:~/copy --prune     # also delete what the source lacks
 org store sync sqlite                   # that backend's usual location
 #+end_src
 
 =TARGET= is =BACKEND= or =BACKEND:PATH=. Left off, the path is that
 backend's usual location, which is what makes =sqlite= on its own mean "the
 store I normally use".
+
+* Names and directories are kept
+
+A document keeps its id, directories and all. An index names documents by
+their full path, so in a directory of org files each is written under its
+path from the source it came from — from what the sources have in common,
+if there are several. One from anywhere else keeps its whole path, less
+the leading slash.
+
+* Not the files it follows
+
+A target among the sources, or containing them, is refused in both
+directions. Outward, sync would write a rendering of each file over the
+file, perhaps of an old version. Inward, it would index each a second time
+under another name.
 
 * Only what differs is written
 

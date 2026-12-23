@@ -3,13 +3,13 @@
 #+summary: The way in: two guides, a glossary, and the full map of these pages.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: README.org
 #+source: docs/org
 
 orgface does some Emacs org things quickly from the command line: it
 captures notes into org-roam through a private Emacs daemon, and it keeps
-org content in a store you can list, search, edit a piece at a time, and
+org content in a store you can list, search, read a piece at a time, and
 serve to other programs.
 
 These pages are a wiki. One concept per page, linked wherever concepts
@@ -63,10 +63,11 @@ plain inventory.
 ** Using the store
 
 - [[file:content-store.org][The content store]] :: what it is for, and its four ideas.
-- [[file:command-store.org][org store]] :: create, read, update, delete.
+- [[file:command-store.org][org store]] :: look in it, and keep it up to date.
 - [[file:command-search.org][org search]] :: find nodes by their words.
 - [[file:semantic-search.org][Semantic search]] :: find them by meaning.
 - [[file:command-sync.org][org store sync]] :: copy between stores.
+- [[file:several-machines.org][Several machines]] :: what to share, and what not to.
 - [[file:command-render.org][org render]] :: write documents out as HTML.
 - [[file:command-serve.org][org serve]] :: the store over HTTP.
 - [[file:command-mcp.org][org mcp]] :: the store as tools for an agent.

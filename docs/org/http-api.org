@@ -3,7 +3,7 @@
 #+summary: One typed definition of the operations, which the MCP tools are generated from.
 #+audience: developer
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/api.py
 #+source: tests/test_org_api.py
 
@@ -33,6 +33,12 @@ third adapter be added without a fourth copy of the logic.
 | POST | =/search= | =search= |
 | POST | =/embed= | =embed= |
 
+The =POST=, =PUT= and =DELETE= operations on documents and nodes exist only
+for a store that takes edits. The default one is an
+[[file:command-store.org][index]] and has none of them, rather than ones that always refuse.
+
+An id may contain slashes, as the full path of a file does.
+
 =read_document_text= returns the document as org text, which is what a
 person would read; =read_document= returns the
 [[file:canonical-document.org][canonical JSON]], which is what a program should.
@@ -43,7 +49,7 @@ name positions and the one sent may no longer name anything.
 * Failures carry meaning
 
 A store error becomes the status code that means it: 404 for a document or
-node that is not there, 409 for an id that already exists, 400 for anything
+node that is not there, 403 for an edit to an index, 409 for an id that already exists, 400 for anything
 else, each with the store's own message as the detail.
 
 * No configuration in here

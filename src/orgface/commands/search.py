@@ -95,6 +95,9 @@ def search(
 ) -> None:
     """Search the store for TEXT.
 
+    The store is first brought up to date with the org files it follows,
+    those under the configured [store] sources.
+
     Words are matched together, so `org search org mode` finds nodes
     containing both. A trailing `*` matches by prefix. Everything else is
     taken literally, so punctuation and maths need no quoting.
@@ -130,12 +133,11 @@ def search(
         identity=identity,
     )
 
-    with opened_store(ctx) as store:
+    with opened_store(ctx, fresh=True) as store:
         results = store.search(query)
-
-    if not results:
-        click.echo("no matches", err=True)
-        raise SystemExit(1)
+        if not results:
+            click.echo(ui.format_no_matches(store.count()), err=True)
+            raise SystemExit(1)
 
     use_colour = ui.resolve_colour(colour)
     files = None

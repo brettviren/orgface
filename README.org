@@ -354,11 +354,17 @@ only when something needs looking at. Each node's output is kept in
 ** org store
 
 The store keeps org documents in a canonical, schema-validated JSON form
-so they can be queried and edited a piece at a time. It is independent of
-the capture commands above and needs no Emacs daemon.
+so they can be queried a piece at a time. It is independent of the capture
+commands above and needs no Emacs daemon.
+
+*By default it is an index of the org files under =~/org=*, or wherever
+=sources= in =[store]= says. Every command that reads it first takes up what
+changed in them, so nothing need be added. It is read-only: to change a
+document, edit its file.
 
 #+begin_src sh
-org store add notes.org                     # add an org file (no Emacs needed)
+org store refresh                           # take up changes, and say what they were
+org store add notes.org                     # add an org file outside the sources
 org store add exported.json --id notes.org  # or canonical JSON from ox-json
 org store add a.org b.org c.org            # several at once, in order
 org store add notes.org --id notes.org  # name it yourself, not by its full path
@@ -366,8 +372,8 @@ org store list                              # one line per document
 org store show notes.org                    # summary
 org store show notes.org --json             # the canonical document
 org store node notes.org org1a2b3c4d5e6f    # one node, addressed by ref
-org store rm-node notes.org org1a2b3c4d5e6f
-org store rm notes.org
+org store rm notes.org                      # one that was added
+org store rm-node notes.org org1a2b3c4d5e6f # orgfs and emacs backends only
 org store reindex                           # rebuild the derived tables
 #+end_src
 
@@ -464,10 +470,21 @@ incremental: a node whose text has not changed is not sent again.
 =[[embed]]= services. =org store embed= uses the first that answers;
 =org search -s= the first that answers whose identity has vectors in the
 store; =-i/--identity= on either picks an identity. Services that name the
-same model differently share vectors by sharing an =identity=, and a store
-synced between machines can hold vectors from each machine's model at
-once. =org store embed status= shows the vectors per identity and whether
+same model differently share vectors by sharing an =identity=.
+=org store embed status= shows the vectors per identity and whether
 each service answers.
+
+*Each text is embedded on one machine only.* Vectors are shared through
+files in =~/org/.embeddings=, or where =embeddings= in =[store]= says, that are
+never modified and so are safe to synchronise. =org store embed share= puts
+there what a store had before.
+
+*** Several machines
+
+Synchronise the org files, =.embeddings= included, with syncthing or the like.
+Do not synchronise the sqlite database: each machine keeps its own, at
+=~/.local/state/orgface/store.sqlite=, up to date from the files. See
+[[file:docs/org/several-machines.org][Several machines]].
 
 ** Store backends
 
@@ -521,14 +538,15 @@ reverted, so Emacs is never left showing content the file no longer has.
 
 ** org store sync
 
-Copy documents from one store to another. The commonest use is keeping a
-sqlite store, for its search, alongside the org files you actually edit.
+Copy documents from one store to another, to export them or to change
+backend. It is not needed to keep the default store up to date with your org
+files, and refuses to write to them.
 
 #+begin_src sh
-org store sync orgfs:~/org              # configured store -> those files
-org store sync orgfs:~/org --pull       # those files -> configured store
-org store sync orgfs:~/org --dry-run    # say what would change
-org store sync orgfs:~/org --prune      # also delete what the source lacks
+org store sync orgfs:~/copy             # configured store -> those files
+org store sync orgfs:~/copy --pull      # those files -> configured store
+org store sync orgfs:~/copy --dry-run   # say what would change
+org store sync orgfs:~/copy --prune     # also delete what the source lacks
 org store sync sqlite                   # that backend's usual location
 #+end_src
 
@@ -620,10 +638,11 @@ Point an MCP client at the =org mcp= command:
 {"command": "orgface", "args": ["mcp"]}
 #+end_src
 
-Twelve tools come out: =list_documents=, =read_document=,
-=read_document_text=, =summarise_document=, =create_document=,
-=replace_document=, =delete_document=, =read_node=, =update_node=,
-=delete_node=, =search= and =embed=.
+Seven tools come out: =list_documents=, =read_document=,
+=read_document_text=, =summarise_document=, =read_node=, =search= and
+=embed=. The =orgfs= and =emacs= backends, which take edits, add
+=create_document=, =replace_document=, =delete_document=, =update_node= and
+=delete_node=.
 
 =org serve= binds to localhost and has *no authentication*. It is for
 local tools; it is not something to expose to a network.
@@ -686,6 +705,8 @@ backend   = "sqlite"       # ORGFACE_STORE_BACKEND: sqlite or orgfs
 database  = "~/.local/state/orgface/store.sqlite"
                            # ORGFACE_STORE_DATABASE, for sqlite
 directory = "~/org"        # ORGFACE_STORE_DIRECTORY, for orgfs
+sources   = ["~/org"]      # ORGFACE_STORE_SOURCES, what sqlite indexes
+embeddings = "~/org/.embeddings"  # ORGFACE_STORE_EMBEDDINGS, "" for none
 #+end_src
 
 Durations accept =90s=, =30m=, =1h=, =1h30m=, =2 hours=, =1d=, a bare

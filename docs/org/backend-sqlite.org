@@ -3,12 +3,13 @@
 #+summary: One database, JSON as truth, and a deliberately small set of indexes.
 #+audience: developer
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/backends/sqlite.py
 #+source: tests/test_org_sqlite.py
 
-The default backend keeps every document in one sqlite file. The canonical
-JSON in =documents.content_json= is the source of truth; every other table
+The default backend is an index, in one sqlite file, of org files kept
+elsewhere: it [[file:command-store.org][follows them]] by itself and refuses edits. The canonical
+JSON in =documents.content_json= is what the rest is derived from; nearly every other table
 is an [[file:derived-index.org][index]] rebuilt from it on each write.
 
 That is what lets the side tables be dropped and rebuilt at any time with
@@ -29,6 +30,9 @@ second, subtly diverging copy of the content.
   vectors are in =vec_space_<id>=.
 - =embeddings= :: which node has a vector in which space, for what text.
   Not a derived table; see [[file:embeddings.org][Embeddings in the store]].
+- =source_files= :: the size, time and digest each followed file had when
+  last read, and why it could not be if it could not. =refresh.py= compares
+  these to decide what to read.
 
 =fts_nodes= keeps the text rather than being contentless, so an excerpt can
 be cut from it without re-reading and re-flattening the whole document.

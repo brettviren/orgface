@@ -3,7 +3,7 @@
 #+summary: The layered settings, their spellings, and where each layer comes from.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/orgface/config.py
 #+source: src/orgface/commands/config.py
 #+source: tests/test_config.py
@@ -37,7 +37,7 @@ overrides it. A directory synced between machines can therefore hold
 #+begin_src conf-toml
 # config.toml
 [store]
-database = "~/sync/orgface/store.sqlite"
+sources = ["~/org", "~/sync/talks"]
 
 # haiku.toml
 [daemon]
@@ -122,7 +122,15 @@ parallel   = 1                         # ORGFACE_EMBED_PARALLEL; requests at onc
 backend   = "sqlite"       # ORGFACE_STORE_BACKEND
 database  = "~/.local/state/orgface/store.sqlite"
 directory = "~/org"        # for the orgfs and emacs backends
+sources   = ["~/org"]      # ORGFACE_STORE_SOURCES, separated by colons
+embeddings = "~/org/.embeddings"   # ORGFACE_STORE_EMBEDDINGS; "" for none
 #+end_src
+
+=database= is best left at its default. It is each machine's own: a file
+synchroniser given a live sqlite database will sooner or later put one
+machine's copy, perhaps an empty one, over another's. What machines share
+is the org files and the =embeddings= directory. See
+[[file:several-machines.org][Several machines]].
 
 An unknown section or key in the file is reported by name rather than
 ignored, on the grounds that a typo in a config file is a question, not a

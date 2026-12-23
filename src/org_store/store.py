@@ -27,6 +27,7 @@ over ``read_document``/``replace_document``.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from .model import OrgDocument
@@ -80,6 +81,21 @@ class InvalidDocument(StoreError):
         self.errors = errors
 
 
+class ReadOnly(StoreError):
+    """An edit was asked of something that only follows the org files."""
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    """An org file as it was when an index last read it."""
+
+    size: int
+    mtime_ns: int
+    digest: str
+    #: Why it could not be read, when it could not be.
+    error: str = ""
+
+
 @runtime_checkable
 class StoreBackend(Protocol):
     """Storage for whole documents and for nodes within them."""
@@ -107,6 +123,14 @@ class StoreBackend(Protocol):
     def read_document(self, doc_id: DocId) -> OrgDocument: ...
 
     def replace_document(self, doc_id: DocId, doc: OrgDocument) -> None: ...
+
+    def place_document(self, doc_id: DocId, doc: OrgDocument) -> None:
+        """Store DOC under exactly DOC_ID, over whatever is there.
+
+        Where :meth:`create_document` treats a name as a hint, this is for
+        a copy of a document that already has its id.
+        """
+        ...
 
     def delete_document(self, doc_id: DocId) -> None: ...
 

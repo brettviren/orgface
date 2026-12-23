@@ -21,9 +21,17 @@ import click
 HELP = {"help_option_names": ["-h", "--help"]}
 
 
+#: A refresh of this many files or more takes long enough to be mentioned.
+WORTH_SAYING = 50
+
+
 @contextmanager
-def opened_store(ctx):
+def opened_store(ctx, fresh: bool = False):
     """Yield the configured store, reporting its failures as CLI errors.
+
+    With FRESH it is first brought up to date with the org files it
+    follows.  Any trouble doing so is a warning: what was indexed before
+    can still be used.
 
     The imports are deliberately deferred into the body.  Reaching
     :mod:`org_store` builds the pydantic model for every org node type,
@@ -43,11 +51,37 @@ def opened_store(ctx):
         raise click.ClickException(str(exc)) from exc
 
     try:
+        if fresh:
+            _refresh(ctx, store)
         yield store
     except StoreError as exc:
         raise click.ClickException(str(exc)) from exc
     finally:
         store.backend.close()
+
+
+def _refresh(ctx, store) -> None:
+    from ..storage import StorageError, refresh
+
+    try:
+        report = refresh(ctx.config, store, announce=announce_refresh)
+    except StorageError as exc:
+        click.echo(f"warning: {exc}", err=True)
+        return
+    if report is not None and report.failed:
+        first = report.failed[0]
+        click.echo(
+            f"warning: {len(report.failed)} file(s) could not be indexed,"
+            f" such as {first.doc_id}: {first.detail}",
+            err=True,
+        )
+
+
+def announce_refresh(count: int) -> None:
+    """Say that COUNT files are being read, if that will take a while."""
+    if count >= WORTH_SAYING:
+        click.echo(f"indexing {count} new or changed org files...", err=True)
+
 
 #: Shared by every command that writes styled output.
 colour_option = click.option(

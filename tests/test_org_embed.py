@@ -224,7 +224,7 @@ def test_only_changed_text_is_re_embedded(
             }
         ).contents[0]
     )
-    store.replace("fixture.org", doc)
+    store.place("fixture.org", doc)
 
     model.document_calls.clear()
     done = store.embed()

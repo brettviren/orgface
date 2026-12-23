@@ -42,6 +42,9 @@ class Backend:
     #: here so the caller supplying one does not have to know which
     #: backend that is.
     needs_emacs: bool = False
+    #: False for an index of org files kept elsewhere: it is filled from
+    #: the configured sources, and its documents are not edited in place.
+    editable: bool = True
 
 
 BACKENDS: dict[str, Backend] = {
@@ -51,6 +54,7 @@ BACKENDS: dict[str, Backend] = {
         setting="store_database",
         default="store.sqlite",
         summary="one sqlite database, with derived indexes and search",
+        editable=SqliteStore.editable,
     ),
     "orgfs": Backend(
         name="orgfs",

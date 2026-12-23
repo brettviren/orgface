@@ -3,9 +3,11 @@
 #+summary: How vectors are kept per model identity, and kept out of the write path.
 #+audience: developer
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/embed.py
 #+source: src/org_store/backends/sqlite.py
+#+source: src/org_store/vectors.py
+#+source: tests/test_org_vectors.py
 
 A vector stands for a node's meaning, and is what
 [[file:semantic-search.org][semantic search]] compares. Each model identity has a vector space: a row in
@@ -37,13 +39,42 @@ Vectors for nodes that no longer exist are dropped in the same pass, from
 every space, so the index does not accumulate orphans. That is judged
 against the whole store, so embedding some documents leaves the rest alone.
 
+* Shared between stores
+
+A vector depends on the text and the model and on nothing else, so one
+made on any machine will do for all. =src/org_store/vectors.py= keeps them
+in a directory, by default =~/org/.embeddings=, for a file synchroniser to
+carry:
+
+: ~/org/.embeddings/IDENTITY/DIMENSIONS/DIGEST.vec
+
+Each file is a /pack/ of up to 1024 vectors: a header line, the digests of
+the texts, then the vectors as little-endian float32. It is named by the
+digest of its own content and never modified. Two machines writing at once
+therefore write different files, or the same one, and no conflict can
+arise. What is shared is the union of the packs present.
+
+A pack appears whole or not at all, and one whose size is not what its
+header says is passed over until it is.
+
+- =embed= takes a shared vector for any text that has one, asks the model
+  for the rest, and shares those, a pack at a time. An interrupted run so
+  resumes where it stopped.
+- A semantic search takes up shared vectors first, so a machine that never
+  embeds can still search by meaning.
+- =embed share= shares what a store already had.
+
+Vectors of text since edited or deleted stay in the directory: no machine
+can tell that no other still wants them. To start afresh, delete the
+directory and run =org store embed share= on a machine whose store is up
+to date.
+
 * One space per model identity
 
 Vectors from two models do not live in the same space, and comparing them
 would silently return nonsense. So each identity gets its own space, and
-embedding or searching with one never touches another's. A store shared
-between machines can therefore hold vectors from each machine's model at
-once, and several services naming one model differently share a space by
+embedding or searching with one never touches another's. A store can
+therefore hold vectors from several models at once, and several services naming one model differently share a space by
 sharing an identity.
 
 A space keeps the width it was made with; a model claiming an identity

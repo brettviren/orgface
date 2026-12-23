@@ -3,7 +3,7 @@
 #+summary: Which freedesktop directory holds configuration, state and cache.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/orgface/xdgpaths.py
 #+source: src/orgface/cache.py
 
@@ -14,7 +14,8 @@ is not cosmetic: it says what is safe to delete.
 - Configuration :: =$XDG_CONFIG_HOME/orgface/= (=~/.config/…=), holding
   =config.toml=. Written by you, never by the tool.
 - State :: =$XDG_STATE_HOME/orgface/= (=~/.local/state/…=), holding
-  a store with nowhere else to live. Deleting it loses content.
+  the store. It is this machine's own and not for a file synchroniser;
+  see [[file:several-machines.org][Several machines]].
 - Cache :: =$XDG_CACHE_HOME/orgface/= (=~/.cache/…=), holding
   org-roam locations. Deleting it costs one round trip to the daemon.
 
@@ -28,8 +29,10 @@ A variable is honoured only when it holds an absolute path; otherwise the
 
 * Why the store defaults to state and not cache
 
-A store holds content. If the sqlite store were treated as a cache, then
-clearing caches would silently destroy documents that exist nowhere else —
+Most of the sqlite store is an index of your org files, and would be made
+again if deleted. Not all of it: a document put there with =org store add=
+may exist nowhere else, and vectors that were never shared cost a model's
+time. Treated as a cache, it would lose those whenever caches are cleared —
 which is exactly the mistake the XDG split exists to prevent. Only the
 org-roam locations are cached, because they can always be asked for again.
 

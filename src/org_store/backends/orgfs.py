@@ -62,9 +62,8 @@ class OrgDirectoryStore:
     def allocate_id(self, path_hint: str | None = None) -> DocId:
         """Turn a hint into a free filename under the root.
 
-        A hint that names an existing document is returned unchanged --
-        it is a request for *that* document, and refusing it is
-        :meth:`create_document`'s job, not this one's.
+        A relative hint keeps its directories.  One already taken gets a
+        number appended rather than clobbering what is there.
         """
         stem = _safe_stem(path_hint) if path_hint else "note"
         candidate = f"{stem}{SUFFIX}"
@@ -109,6 +108,16 @@ class OrgDirectoryStore:
         back tidy rather than untouched.
         """
         self._write(self._existing(doc_id), doc)
+
+    def place_document(self, doc_id: DocId, doc: OrgDocument) -> None:
+        """Write DOC to exactly the file DOC_ID names."""
+        path = self._path(doc_id)
+        if path.suffix != SUFFIX:
+            raise StoreError(f"not the name of an org file: {doc_id}")
+        if path.is_file():
+            self.replace_document(doc_id, doc)
+        else:
+            self._write(path, doc)
 
     def delete_document(self, doc_id: DocId) -> None:
         self._existing(doc_id).unlink()
@@ -171,9 +180,14 @@ class OrgDirectoryStore:
 
 
 def _safe_stem(hint: str) -> str:
-    """A filename stem from a hint, without directories or surprises."""
-    stem = Path(hint).name
-    if stem.endswith(SUFFIX):
-        stem = stem[: -len(SUFFIX)]
-    cleaned = _UNSAFE.sub("-", stem).strip("-.")
-    return cleaned or "note"
+    """A path under the root from a hint, less its suffix or any surprises.
+
+    Directories are kept when they lead downward.  Those of an absolute
+    path, or of one with ``..`` in it, mean nothing here.
+    """
+    path = Path(hint.removesuffix(SUFFIX))
+    parts = path.parts
+    if path.is_absolute() or ".." in parts:
+        parts = parts[-1:]
+    cleaned = [_UNSAFE.sub("-", part).strip("-.") for part in parts]
+    return "/".join(part for part in cleaned if part) or "note"

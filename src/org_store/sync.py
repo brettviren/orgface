@@ -24,7 +24,7 @@ and its own indexes rebuilt, exactly as if they had been written by hand.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -83,6 +83,7 @@ def sync(
     *,
     prune: bool = False,
     dry_run: bool = False,
+    rename: Callable[[DocId], DocId] = lambda doc_id: doc_id,
 ) -> SyncReport:
     """Make DEST's copy of each of SOURCE's documents match.
 
@@ -96,16 +97,20 @@ def sync(
 
     ``dry_run`` reports what would happen and writes nothing.
 
+    ``rename`` gives the id a document has at DEST, for when the two
+    stores name documents differently.  By default they agree, and every
+    document keeps exactly the id it has, directories and all.
+
     A document that fails is recorded and the run continues.  One
     unreadable file should not strand the rest half-copied.
     """
     report = SyncReport(dry_run=dry_run)
     wanted = list(doc_ids) if doc_ids is not None else list(source.list())
-    seen = set(wanted)
+    seen = {rename(doc_id) for doc_id in wanted}
 
     log.debug("syncing %d document(s)%s", len(wanted), " (dry run)" if dry_run else "")
     for doc_id in wanted:
-        change = _one(source, dest, doc_id, dry_run=dry_run)
+        change = _one(source, dest, doc_id, rename(doc_id), dry_run=dry_run)
         log.debug("%s: %s %s", doc_id, change.outcome.value, change.detail or "")
         report.changes.append(change)
 
@@ -118,16 +123,16 @@ def sync(
 
 
 def _one(
-    source: OrgStore, dest: OrgStore, doc_id: DocId, *, dry_run: bool
+    source: OrgStore, dest: OrgStore, doc_id: DocId, target: DocId, *, dry_run: bool
 ) -> Change:
-    """Bring one document across, if it needs to come."""
+    """Bring one document across as TARGET, if it needs to come."""
     try:
         incoming = source.hash(doc_id)
     except Exception as exc:  # noqa: BLE001 - one bad document must not stop the run
         return Change(doc_id, Outcome.FAILED, f"cannot read from source: {exc}")
 
     try:
-        existing = dest.hash(doc_id)
+        existing = dest.hash(target)
     except DocumentNotFound:
         existing = None
     except Exception as exc:  # noqa: BLE001
@@ -138,13 +143,11 @@ def _one(
 
     try:
         doc = source.read(doc_id)
-        if existing is None:
-            if not dry_run:
-                dest.create(doc, path_hint=doc_id)
-            return Change(doc_id, Outcome.CREATED)
         if not dry_run:
-            dest.replace(doc_id, doc)
-        return Change(doc_id, Outcome.UPDATED)
+            dest.place(target, doc)
+        return Change(
+            doc_id, Outcome.CREATED if existing is None else Outcome.UPDATED
+        )
     except Exception as exc:  # noqa: BLE001
         return Change(doc_id, Outcome.FAILED, str(exc))
 

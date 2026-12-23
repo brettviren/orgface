@@ -37,7 +37,14 @@ from ..embed import Embedder, EmbeddingError
 from ..extract import Index, content_hash, index_document
 from ..model import OrgDocument
 from ..search import SearchQuery, SearchResult, match_expression
-from ..store import DocId, DocumentExists, DocumentNotFound, StoreError
+from ..store import (
+    DocId,
+    DocumentExists,
+    DocumentNotFound,
+    SourceFile,
+    StoreError,
+)
+from ..vectors import PACK, SharedVectors
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +143,16 @@ CREATE TABLE IF NOT EXISTS embeddings (
     PRIMARY KEY (doc_id, ref, space_id)
 );
 
+-- The org files this store follows, as each was when last read, so that
+-- one which has not changed is not read again.  See org_store.refresh.
+CREATE TABLE IF NOT EXISTS source_files (
+    doc_id   TEXT PRIMARY KEY,
+    size     INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    digest   TEXT NOT NULL,
+    error    TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS embeddings_by_doc ON embeddings(doc_id);
 CREATE INDEX IF NOT EXISTS embeddings_by_space ON embeddings(space_id);
 CREATE INDEX IF NOT EXISTS nodes_by_type ON nodes(type);
@@ -181,6 +198,9 @@ class SqliteStore:
     Pass ``":memory:"`` for a throwaway store; anything else is a file
     path, whose parent directories are created on demand.
     """
+
+    #: An index of documents kept elsewhere, so not a place to edit them.
+    editable = False
 
     def __init__(self, database: Path | str) -> None:
         log.debug("opening sqlite store %s", database)
@@ -239,6 +259,9 @@ class SqliteStore:
             raise DocumentNotFound(doc_id)
         self._write(doc_id, doc, path=row["path"])
 
+    def place_document(self, doc_id: DocId, doc: OrgDocument) -> None:
+        self._write(doc_id, doc, path=doc_id)
+
     def delete_document(self, doc_id: DocId) -> None:
         log.debug("deleting %s", doc_id)
         if not self._exists(doc_id):
@@ -248,6 +271,7 @@ class SqliteStore:
             # cannot carry a foreign key, so a cascade would leave its rows
             # behind to be returned by later searches.
             self._clear_derived(doc_id)
+            self._db.execute("DELETE FROM source_files WHERE doc_id = ?", (doc_id,))
             self._db.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
 
     def list_documents(self) -> Iterable[DocId]:
@@ -261,6 +285,28 @@ class SqliteStore:
         if row is None:
             raise DocumentNotFound(doc_id)
         return row["content_hash"]
+
+    # -- the files followed -------------------------------------------------
+
+    def source_files(self) -> dict[DocId, SourceFile]:
+        return {
+            row["doc_id"]: SourceFile(
+                row["size"], row["mtime_ns"], row["digest"], row["error"]
+            )
+            for row in self._db.execute("SELECT * FROM source_files")
+        }
+
+    def track(self, doc_id: DocId, file: SourceFile) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO source_files"
+                " (doc_id, size, mtime_ns, digest, error) VALUES (?, ?, ?, ?, ?)",
+                (doc_id, *astuple(file)),
+            )
+
+    def untrack(self, doc_id: DocId) -> None:
+        with self._db:
+            self._db.execute("DELETE FROM source_files WHERE doc_id = ?", (doc_id,))
 
     # -- queries over the derived tables ------------------------------------
 
@@ -376,7 +422,10 @@ class SqliteStore:
     # -- embeddings ---------------------------------------------------------
 
     def embed(
-        self, embedder: Embedder, doc_ids: Iterable[DocId] | None = None
+        self,
+        embedder: Embedder,
+        doc_ids: Iterable[DocId] | None = None,
+        shared: SharedVectors | None = None,
     ) -> dict[str, int]:
         """Give every node that needs one an up-to-date vector from EMBEDDER.
 
@@ -386,9 +435,13 @@ class SqliteStore:
         EMBEDDER's space is written; vectors of other identities are kept,
         except those of nodes that no longer exist.
 
+        A text with a vector in SHARED takes that one, and the vectors
+        made here are put there.  Work is kept a pack at a time, so an
+        interrupted run resumes rather than starting over.
+
         Returns what it did, so a caller can say so rather than guess.
         """
-        space = self._space(embedder, create=True)
+        space = self._space(embedder.name, embedder.dimensions, create=True)
         wanted = self._embeddable(doc_ids)
         removed = self._drop_orphans()
         stale = self._stale(space, wanted)
@@ -396,27 +449,95 @@ class SqliteStore:
             "%s: %d node(s) to embed of %d, %d orphan vector(s) removed",
             embedder.name, len(stale), len(wanted), removed,
         )
-        tally = {"nodes": len(wanted), "embedded": 0, "removed": removed}
-        if not stale:
-            return tally
+        tally = {
+            "nodes": len(wanted), "embedded": 0, "reused": 0, "removed": removed
+        }
+        if shared is not None and stale:
+            left = self._take_shared(
+                space, embedder.name, embedder.dimensions, stale, shared
+            )
+            tally["reused"] = len(stale) - len(left)
+            stale = left
 
-        started = time.monotonic()
-        vectors = embedder.embed_documents([text for *_, text in stale])
-        log.debug(
-            "%s: %d vector(s) made in %.1fs",
-            embedder.name, len(vectors), time.monotonic() - started,
-        )
-        with self._db:
-            for (doc_id, ref, digest, _), vector in zip(stale, vectors, strict=True):
-                self._store_vector(space, doc_id, ref, digest, vector)
-        tally["embedded"] = len(stale)
+        # The same text in several nodes is embedded once.
+        texts = {digest: text for _, _, digest, text in stale}
+        digests = list(texts)
+        for start in range(0, len(digests), PACK):
+            batch = digests[start : start + PACK]
+            started = time.monotonic()
+            made = embedder.embed_documents([texts[digest] for digest in batch])
+            log.debug(
+                "%s: %d vector(s) made in %.1fs",
+                embedder.name, len(made), time.monotonic() - started,
+            )
+            vectors = {
+                digest: _pack(vector)
+                for digest, vector in zip(batch, made, strict=True)
+            }
+            tally["embedded"] += self._store_vectors(space, stale, vectors)
+            if shared is not None:
+                self._share(embedder.name, embedder.dimensions, vectors, shared)
         return tally
+
+    def adopt_vectors(
+        self, identity: str, dimensions: int, shared: SharedVectors
+    ) -> int:
+        """Take from SHARED the vectors that nodes here lack.
+
+        Returns how many nodes got one.  Makes no vector space unless
+        there is something to put in it.
+        """
+        offered = shared.digests(identity, dimensions)
+        if not offered:
+            return 0
+        space = self._space(identity, dimensions)
+        wanted = [entry for entry in self._embeddable(None) if entry[2] in offered]
+        if space is not None:
+            wanted = self._stale(space, wanted)
+        if not wanted:
+            return 0
+        if space is None:
+            space = self._space(identity, dimensions, create=True)
+        left = self._take_shared(space, identity, dimensions, wanted, shared)
+        return len(wanted) - len(left)
+
+    def share_vectors(self, shared: SharedVectors) -> dict[str, int]:
+        """Put every vector here into SHARED; how many were new, by identity."""
+        added: dict[str, int] = {}
+        for space in self._db.execute("SELECT * FROM vector_spaces").fetchall():
+            identity, dimensions = space["identity"], space["dimensions"]
+            self._space(identity, dimensions)
+            known = shared.digests(identity, dimensions)
+            unshared = {
+                row["text_hash"]: row["vec_id"]
+                for row in self._db.execute(
+                    "SELECT text_hash, vec_id FROM embeddings WHERE space_id = ?",
+                    (space["space_id"],),
+                )
+                if row["text_hash"] not in known
+            }
+            entries = list(unshared.items())
+            added[identity] = 0
+            for start in range(0, len(entries), PACK):
+                vectors = {
+                    digest: self._db.execute(
+                        "SELECT embedding FROM"
+                        f" {vec_table(space['space_id'])} WHERE rowid = ?",
+                        (vec_id,),
+                    ).fetchone()["embedding"]
+                    for digest, vec_id in entries[start : start + PACK]
+                }
+                try:
+                    added[identity] += shared.add(identity, dimensions, vectors)
+                except OSError as exc:
+                    raise StoreError(f"cannot share vectors: {exc}") from exc
+        return added
 
     def semantic_search(
         self, query: SearchQuery, embedder: Embedder
     ) -> list[SearchResult]:
         """Answer a query by nearest neighbour among EMBEDDER's vectors."""
-        space = self._space(embedder)
+        space = self._space(embedder.name, embedder.dimensions)
         if space is None:
             return []
 
@@ -533,8 +654,10 @@ class SqliteStore:
         self._db.execute("DROP TABLE embeddings")
         self._db.commit()
 
-    def _space(self, embedder: Embedder, create: bool = False) -> int | None:
-        """The space_id of EMBEDDER's identity, made on demand if CREATE.
+    def _space(
+        self, identity: str, dimensions: int, create: bool = False
+    ) -> int | None:
+        """The space_id of IDENTITY, made on demand if CREATE.
 
         None when it has no space and none was to be made.  A space keeps
         the width it was made with, so a model claiming the identity with
@@ -542,33 +665,30 @@ class SqliteStore:
         """
         row = self._db.execute(
             "SELECT space_id, dimensions FROM vector_spaces WHERE identity = ?",
-            (embedder.name,),
+            (identity,),
         ).fetchone()
         if row is not None:
-            if row["dimensions"] != embedder.dimensions:
+            if row["dimensions"] != dimensions:
                 raise EmbeddingError(
-                    f"vectors for {embedder.name} here have {row['dimensions']}"
-                    f" dimensions, not the {embedder.dimensions} configured"
+                    f"vectors for {identity} here have {row['dimensions']}"
+                    f" dimensions, not the {dimensions} configured"
                 )
             self._load_vec()
             return row["space_id"]
         if not create:
-            log.debug("no vector space for %s", embedder.name)
+            log.debug("no vector space for %s", identity)
             return None
-        log.info(
-            "making a %d-wide vector space for %s",
-            embedder.dimensions, embedder.name,
-        )
+        log.info("making a %d-wide vector space for %s", dimensions, identity)
         self._load_vec()
         with self._db:
             cursor = self._db.execute(
                 "INSERT INTO vector_spaces (identity, dimensions) VALUES (?, ?)",
-                (embedder.name, embedder.dimensions),
+                (identity, dimensions),
             )
             space = cursor.lastrowid
             self._db.execute(
                 f"CREATE VIRTUAL TABLE {vec_table(space)} USING"
-                f" vec0(embedding float[{embedder.dimensions}])"
+                f" vec0(embedding float[{dimensions}])"
             )
         return space
 
@@ -671,13 +791,57 @@ class SqliteStore:
                 )
         return len(doomed)
 
+    def _take_shared(
+        self,
+        space: int,
+        identity: str,
+        dimensions: int,
+        stale: list[tuple[str, str, str, str]],
+        shared: SharedVectors,
+    ) -> list[tuple[str, str, str, str]]:
+        """Give what of STALE it can a vector from SHARED; returns the rest."""
+        found = shared.read(identity, dimensions, {entry[2] for entry in stale})
+        if not found:
+            return stale
+        self._store_vectors(space, stale, found)
+        log.debug("%s: took %d shared vector(s)", identity, len(found))
+        return [entry for entry in stale if entry[2] not in found]
+
+    def _share(
+        self,
+        identity: str,
+        dimensions: int,
+        vectors: dict[str, bytes],
+        shared: SharedVectors,
+    ) -> None:
+        """Share VECTORS.  Failing to is no reason to lose them here."""
+        try:
+            shared.add(identity, dimensions, vectors)
+        except OSError as exc:
+            log.warning("vectors kept here but not shared: %s", exc)
+
+    def _store_vectors(
+        self,
+        space: int,
+        entries: list[tuple[str, str, str, str]],
+        vectors: dict[str, bytes],
+    ) -> int:
+        """Store the VECTORS, by text digest, for those ENTRIES with one."""
+        count = 0
+        with self._db:
+            for doc_id, ref, digest, _ in entries:
+                if digest in vectors:
+                    self._store_vector(space, doc_id, ref, digest, vectors[digest])
+                    count += 1
+        return count
+
     def _store_vector(
         self,
         space: int,
         doc_id: str,
         ref: str,
         digest: str,
-        vector: list[float],
+        vector: bytes,
     ) -> None:
         table = vec_table(space)
         previous = self._db.execute(
@@ -690,7 +854,7 @@ class SqliteStore:
                 f"DELETE FROM {table} WHERE rowid = ?", (previous["vec_id"],)
             )
         cursor = self._db.execute(
-            f"INSERT INTO {table}(embedding) VALUES (?)", (_pack(vector),)
+            f"INSERT INTO {table}(embedding) VALUES (?)", (vector,)
         )
         self._db.execute(
             "INSERT INTO embeddings (doc_id, ref, space_id, text_hash, vec_id)"
@@ -817,6 +981,9 @@ class SqliteStore:
                     datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 ),
             )
+            # Whatever file this was last read from, it may no longer match:
+            # a refresh says that it does once it has written.
+            self._db.execute("DELETE FROM source_files WHERE doc_id = ?", (doc_id,))
             self._clear_derived(doc_id)
             self._insert_index(index_document(doc_id, doc))
 

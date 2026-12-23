@@ -42,6 +42,11 @@ def isolated_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(xdg / "state"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(xdg / "cache"))
+    # These two default to being under ~/org.
+    monkeypatch.setenv("ORGFACE_STORE_SOURCES", str(tmp_path / "no-org"))
+    monkeypatch.setenv(
+        "ORGFACE_STORE_EMBEDDINGS", str(tmp_path / "no-org" / ".embeddings")
+    )
 
 
 @pytest.fixture

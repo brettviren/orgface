@@ -49,6 +49,22 @@ def client(provider):
         yield opened
 
 
+@pytest.fixture
+def editor(provider):
+    """A client of a store that takes edits."""
+    from fastapi.testclient import TestClient
+
+    from org_store.api import create_app
+
+    def provide() -> OrgStore:
+        store = provider()
+        store.backend.editable = True
+        return store
+
+    with TestClient(create_app(provide)) as opened:
+        yield opened
+
+
 def field(value, name):
     """Read a field whether the client handed back a model or a mapping."""
     return value[name] if isinstance(value, dict) else getattr(value, name)
@@ -102,15 +118,40 @@ def test_create_and_delete(client) -> None:
     assert client.get(f"/documents/{doc_id}").status_code == 404
 
 
-def test_replace(client) -> None:
+def test_replace(editor) -> None:
     body = {
         "properties": {"title": ["Replaced"]},
         "contents": [
             {"$$data_type": "org-node", "type": "paragraph", "contents": ["x"]}
         ],
     }
-    assert client.put("/documents/fixture.org", json=body).status_code == 204
-    assert client.get("/documents/fixture.org/summary").json()["nodes"] == 1
+    assert editor.put("/documents/fixture.org", json=body).status_code == 204
+    summary = editor.get("/documents/fixture.org/summary").json()
+    assert summary["title"] == "Replaced"
+    assert summary["headings"] == 0
+
+
+def test_an_index_forbids_edits(client) -> None:
+    refused = client.put("/documents/fixture.org", json={"contents": []})
+    assert refused.status_code == 403
+    assert "edit the org file" in refused.json()["detail"]
+
+
+def test_an_id_may_be_a_full_path(provider, client) -> None:
+    """As every document an index follows has."""
+    from org_store.adapters.orgparser import parse_file
+
+    doc_id = "/home/me/org/roam/a note.org"
+    store = provider()
+    store.create(parse_file(DATA / "fixture.org"), path_hint=doc_id)
+    ref = store.read(doc_id).contents[0].ref
+    store.backend.close()
+
+    base = f"/documents/{doc_id}"
+    assert client.get(base).json()["contents"][0]["ref"] == ref
+    assert client.get(f"{base}/summary").json()["doc_id"] == doc_id
+    assert client.get(f"{base}/text").json().startswith("#+title:")
+    assert client.get(f"{base}/nodes/{ref}").json()["ref"] == ref
 
 
 def test_search_and_read_the_node_it_names(client) -> None:
@@ -131,23 +172,23 @@ def test_search_qualifiers_are_accepted(client) -> None:
     assert client.post("/search", json=body).json() == []
 
 
-def test_update_node_returns_its_new_ref(client) -> None:
-    doc = client.get("/documents/fixture.org").json()
-    ref = doc["contents"][0]["ref"]
-    response = client.put(
+def test_update_node_returns_its_new_ref(editor) -> None:
+    doc = editor.get("/documents/fixture.org").json()
+    ref = doc["contents"][-1]["ref"]
+    response = editor.put(
         f"/documents/fixture.org/nodes/{ref}",
         json={"$$data_type": "org-node", "type": "paragraph", "contents": ["new"]},
     )
     assert response.status_code == 200
-    assert client.get(
+    assert "new" in editor.get(
         f"/documents/fixture.org/nodes/{response.json()['ref']}"
-    ).json()["text"] == "new"
+    ).json()["text"]
 
 
-def test_delete_node(client) -> None:
-    doc = client.get("/documents/fixture.org").json()
+def test_delete_node(editor) -> None:
+    doc = editor.get("/documents/fixture.org").json()
     ref = doc["contents"][0]["ref"]
-    assert client.delete(f"/documents/fixture.org/nodes/{ref}").status_code == 204
+    assert editor.delete(f"/documents/fixture.org/nodes/{ref}").status_code == 204
 
 
 def test_a_missing_thing_is_404(client) -> None:
@@ -281,6 +322,18 @@ def test_tools_reach_the_same_answers_as_the_api(server, client) -> None:
     over_mcp = call(server, "summarise_document", {"doc_id": "fixture.org"})
     assert field(over_mcp, "nodes") == over_http["nodes"]
     assert field(over_mcp, "title") == over_http["title"]
+
+
+def test_tools_take_an_id_that_is_a_full_path(provider, server) -> None:
+    from org_store.adapters.orgparser import parse_file
+
+    doc_id = "/home/me/org/roam/a note.org"
+    store = provider()
+    store.create(parse_file(DATA / "fixture.org"), path_hint=doc_id)
+    store.backend.close()
+    summary = call(server, "summarise_document", {"doc_id": doc_id})
+    assert field(summary, "doc_id") == doc_id
+    assert call(server, "read_document_text", {"doc_id": doc_id})
 
 
 def test_a_failing_tool_says_why(server) -> None:

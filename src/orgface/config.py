@@ -113,6 +113,18 @@ def parse_path(value: Any) -> Path | None:
     return Path(os.path.expandvars(text)).expanduser()
 
 
+def parse_paths(value: Any) -> tuple[Path, ...]:
+    """Several paths: a list, or a string separated as ``$PATH`` is."""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        value = value.split(os.pathsep)
+    if not isinstance(value, (list, tuple)):
+        raise ConfigError(f"must be a list of paths: {value!r}")
+    paths = (parse_path(item) for item in value)
+    return tuple(path for path in paths if path is not None)
+
+
 def parse_str(value: Any) -> str | None:
     if value is None:
         return None
@@ -305,6 +317,26 @@ SETTINGS: tuple[Setting, ...] = (
         "Org file directory for the 'orgfs' store; defaults under XDG state.",
     ),
     Setting(
+        "store_sources",
+        "store",
+        "sources",
+        "ORGFACE_STORE_SOURCES",
+        ("~/org",),
+        parse_paths,
+        "Directories of org files, or single files, that the 'sqlite' store"
+        " indexes and keeps up with.",
+    ),
+    Setting(
+        "store_embeddings",
+        "store",
+        "embeddings",
+        "ORGFACE_STORE_EMBEDDINGS",
+        "~/org/.embeddings",
+        parse_path,
+        "Directory where embedding vectors are shared between machines;"
+        " empty to share none.",
+    ),
+    Setting(
         "run_parallel",
         "run",
         "parallel",
@@ -457,6 +489,8 @@ class Config:
     store_backend: str = "sqlite"
     store_database: Path | None = None
     store_directory: Path | None = None
+    store_sources: tuple[Path, ...] = ()
+    store_embeddings: Path | None = None
     run_parallel: int = 4
     run_timeout: int | None = 1800
     run_deadline: int | None = None
@@ -490,6 +524,8 @@ def _toml_value(setting: Setting, value: Any) -> str | None:
     if isinstance(value, dict):
         # A table of tables, such as a source's instances, has no one-line form.
         return None
+    if isinstance(value, tuple):
+        return json.dumps([str(item) for item in value], ensure_ascii=False)
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):

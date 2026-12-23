@@ -3,7 +3,7 @@
 #+summary: The only layer that knows what a create or an update means.
 #+audience: developer
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/service.py
 #+source: tests/test_org_service.py
 
@@ -41,9 +41,16 @@ reassigning the refs of everything after it. A backend offering
 the document's refs stale. Both are expressed once here, over
 =read_document= and =replace_document=.
 
+* An index is not edited
+
+A backend that is an index of files kept elsewhere says so by its
+=editable= attribute, and =replace=, =update_node= and =delete_node= then
+raise =ReadOnly=. =place= is how such a store takes a new version of a
+document: it is what =refresh.py= and =sync.py= call.
+
 * Capabilities are asked for, not assumed
 
-Search, reindex and embed are not on the backend protocol. The service asks
+Search, reindex, embed and following files are not on the backend protocol. The service asks
 whether the active backend can do them and, when it cannot, says so — an
 empty result would read as "no matches" when it means "never looked".
 

@@ -3,7 +3,7 @@
 #+summary: Matching on meaning with embeddings, and why embedding is a separate step.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/embed.py
 #+source: src/orgface/commands/search.py
 
@@ -33,6 +33,12 @@ It costs a call to a model that may not be running, and storing a document
 should not fail for that reason. So =org store embed= is asked for, and it
 is incremental: a node whose text has not changed is not sent again.
 
+A text is embedded once, whatever the number of machines. Vectors are
+shared through =~/org/.embeddings=, or wherever the =embeddings= setting of
+=[store]= says, and =embed= reports those it =reused=. Give a model the same
+=identity= on every machine, or they will not know they can share. See
+[[file:several-machines.org][Several machines]].
+
 * Several services, several models
 
 Configuration may name any number of embedding services, as repeated
@@ -45,8 +51,8 @@ one serves =nomic-embed-text=, a local =llama-server=
 =nomic-embed-text-v1.5= — and nothing they report identifies the weights
 behind a name, so the configuration says which names are one model: give
 them the same =identity= and the vectors either makes serve both.
-Different identities keep separate vectors side by side, so a store shared
-between machines can hold what each embedded with its own model.
+Different identities keep separate vectors side by side, so a store can hold
+what each of several models made.
 
 - =org store embed= :: uses the first service that answers, among those of
   =-i/--identity= when given. Answering means a one-word embedding came

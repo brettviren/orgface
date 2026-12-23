@@ -3,20 +3,21 @@
 #+summary: What the store is for, and the four ideas the rest of it rests on.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/__init__.py
 #+source: src/org_store/service.py
 
 The store keeps org documents in a canonical, schema-validated form so they
-can be listed, read, edited a piece at a time, searched and copied between
-kinds of storage. It is independent of the [[file:command-commit.org][capture commands]] and needs no
+can be listed, read a piece at a time, searched and copied between kinds of
+storage. By default it is an index that follows the org files in =~/org=;
+the files stay what is true, and are what you edit. It is independent of the [[file:command-commit.org][capture commands]] and needs no
 Emacs daemon.
 
 #+begin_src sh
-org store add notes.org      # an org file, read without Emacs
+org search deadline          # indexes ~/org the first time
 org store list
-org store show notes.org
-org search deadline
+org store show ~/org/notes.org
+org store add elsewhere.org  # a file outside the sources
 #+end_src
 
 * Four ideas

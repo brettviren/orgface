@@ -3,7 +3,7 @@
 #+summary: Which source file holds what, for both packages.
 #+audience: developer
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/orgface
 #+source: src/org_store
 
@@ -42,6 +42,8 @@ imports =orgface=.
 - =search.py=, =embed.py= :: query shapes and the
   [[file:embeddings.org][embedder protocol]].
 - =export/= :: [[file:render-methods.org][rendering a document]] as HTML or another format.
+- =refresh.py= :: [[file:command-store.org][following the org files]]; =vectors.py=
+  [[file:embeddings.org][vectors shared]] between machines.
 - =sync.py= :: [[file:command-sync.org][copying between stores]].
 - =api.py=, =mcp.py= :: the [[file:http-api.org][HTTP API]] and the [[file:mcp-tools.org][MCP tools]] derived from it.
 

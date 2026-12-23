@@ -3,7 +3,7 @@
 #+summary: A reading order through the pages for someone using the commands.
 #+audience: user
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: README.org
 #+source: src/orgface/commands
 
@@ -22,8 +22,7 @@ org log --today
 org visit yesterday
 org daemon status
 
-org store add notes.org
-org store list
+org store list               # indexes ~/org the first time
 org search deadline --scope heading
 #+end_src
 
@@ -77,6 +76,7 @@ Each topic followed by everything beneath it.
       - [[file:backend-orgfs.org][The org file backend]]
       - [[file:backend-emacs.org][The Emacs backend]]
     - [[file:command-sync.org][org store sync]]
+    - [[file:several-machines.org][Several machines]]
       - [[file:content-hash.org][Content hash]]
     - [[file:command-render.org][org render]]
       - [[file:render-methods.org][Render methods]]

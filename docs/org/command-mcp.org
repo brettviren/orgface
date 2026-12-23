@@ -3,7 +3,7 @@
 #+summary: The store as MCP tools, generated from the HTTP API rather than written twice.
 #+audience: user
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/orgface/commands/serve.py
 #+source: src/org_store/mcp.py
 
@@ -27,10 +27,12 @@ Point an MCP client at the command:
 
 Each tool's name, arguments and result come from the corresponding HTTP
 operation's OpenAPI description, so adding a route adds a tool and the two
-cannot drift apart. Twelve tools come out: =list_documents=,
-=read_document=, =read_document_text=, =summarise_document=,
-=create_document=, =replace_document=, =delete_document=, =read_node=,
-=update_node=, =delete_node=, =search= and =embed=.
+cannot drift apart. Seven tools come out: =list_documents=,
+=read_document=, =read_document_text=, =summarise_document=, =read_node=,
+=search= and =embed=. The default store is an index of org files and
+read-only, so an agent wanting to change a document edits its file. With
+the =orgfs= or =emacs= backend there are five more: =create_document=,
+=replace_document=, =delete_document=, =update_node= and =delete_node=.
 
 The MCP server calls the API *in process*, over an ASGI transport — no
 socket, no port, nothing else can reach it. Running =org mcp= does not

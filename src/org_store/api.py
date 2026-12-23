@@ -29,7 +29,13 @@ from pydantic import BaseModel, Field
 from .model import OrgDocument
 from .search import SearchQuery, SearchResult
 from .service import DocumentSummary, NodeSummary, OrgStore
-from .store import DocumentExists, DocumentNotFound, NodeNotFound, StoreError
+from .store import (
+    DocumentExists,
+    DocumentNotFound,
+    NodeNotFound,
+    ReadOnly,
+    StoreError,
+)
 
 #: Opens the store one request will use.
 StoreProvider = Callable[[], OrgStore]
@@ -62,13 +68,22 @@ class NodeUpdateResponse(BaseModel):
 class EmbedResponse(BaseModel):
     nodes: int
     embedded: int
+    #: Nodes given a vector that another store had already made.
+    reused: int = 0
     removed: int
     #: The model identity the vectors were made for.
     identity: str
 
 
-def create_app(provider: StoreProvider, title: str = "org store"):
-    """Build the FastAPI application over the store PROVIDER opens."""
+def create_app(
+    provider: StoreProvider, title: str = "org store", editable: bool = True
+):
+    """Build the FastAPI application over the store PROVIDER opens.
+
+    Without EDITABLE there are no operations that change a document,
+    rather than ones that always refuse: a tool an agent can see is one it
+    will try.
+    """
     from fastapi import Depends, FastAPI, HTTPException
 
     @contextmanager
@@ -89,6 +104,8 @@ def create_app(provider: StoreProvider, title: str = "org store"):
         """Turn a store failure into the status code that means it."""
         if isinstance(exc, (DocumentNotFound, NodeNotFound)):
             return HTTPException(status_code=404, detail=str(exc))
+        if isinstance(exc, ReadOnly):
+            return HTTPException(status_code=403, detail=str(exc))
         if isinstance(exc, DocumentExists):
             return HTTPException(status_code=409, detail=str(exc))
         return HTTPException(status_code=400, detail=str(exc))
@@ -96,7 +113,9 @@ def create_app(provider: StoreProvider, title: str = "org store"):
     app = FastAPI(
         title=title,
         version="1",
-        summary="Read, edit and search org documents.",
+        summary="Read, edit and search org documents."
+        if editable
+        else "Read and search org documents.",
     )
     Store = Depends(store)
 
@@ -111,35 +130,11 @@ def create_app(provider: StoreProvider, title: str = "org store"):
     def list_documents(store: OrgStore = Store) -> Any:
         return store.briefs()
 
-    @app.post(
-        "/documents",
-        operation_id="create_document",
-        response_model=CreatedResponse,
-        status_code=201,
-        summary="Store a new document.",
-    )
-    def create_document(body: CreateRequest, store: OrgStore = Store) -> Any:
-        try:
-            return CreatedResponse(
-                doc_id=store.create(body.document, path_hint=body.path_hint)
-            )
-        except StoreError as exc:
-            raise _fail(exc) from exc
+    # An id is often a path, slashes and all, so it matches greedily: what
+    # has something after the id must be declared before what has not.
 
     @app.get(
-        "/documents/{doc_id}",
-        operation_id="read_document",
-        response_model=OrgDocument,
-        summary="The whole document, as canonical JSON with refs assigned.",
-    )
-    def read_document(doc_id: str, store: OrgStore = Store) -> Any:
-        try:
-            return store.read(doc_id)
-        except StoreError as exc:
-            raise _fail(exc) from exc
-
-    @app.get(
-        "/documents/{doc_id}/summary",
+        "/documents/{doc_id:path}/summary",
         operation_id="summarise_document",
         response_model=DocumentSummary,
         summary="Title, tags and counts for one document.",
@@ -151,7 +146,7 @@ def create_app(provider: StoreProvider, title: str = "org store"):
             raise _fail(exc) from exc
 
     @app.get(
-        "/documents/{doc_id}/text",
+        "/documents/{doc_id:path}/text",
         operation_id="read_document_text",
         response_model=str,
         summary="The document as org text, which is what a person would read.",
@@ -164,36 +159,10 @@ def create_app(provider: StoreProvider, title: str = "org store"):
         except StoreError as exc:
             raise _fail(exc) from exc
 
-    @app.put(
-        "/documents/{doc_id}",
-        operation_id="replace_document",
-        status_code=204,
-        summary="Replace a document's content, keeping its id.",
-    )
-    def replace_document(
-        doc_id: str, document: OrgDocument, store: OrgStore = Store
-    ) -> None:
-        try:
-            store.replace(doc_id, document)
-        except StoreError as exc:
-            raise _fail(exc) from exc
-
-    @app.delete(
-        "/documents/{doc_id}",
-        operation_id="delete_document",
-        status_code=204,
-        summary="Delete a document.",
-    )
-    def delete_document(doc_id: str, store: OrgStore = Store) -> None:
-        try:
-            store.delete(doc_id)
-        except StoreError as exc:
-            raise _fail(exc) from exc
-
     # -- nodes --------------------------------------------------------------
 
     @app.get(
-        "/documents/{doc_id}/nodes/{ref}",
+        "/documents/{doc_id:path}/nodes/{ref}",
         operation_id="read_node",
         response_model=NodeSummary,
         summary="One node of a document, addressed by the ref search returns.",
@@ -204,29 +173,15 @@ def create_app(provider: StoreProvider, title: str = "org store"):
         except StoreError as exc:
             raise _fail(exc) from exc
 
-    @app.put(
-        "/documents/{doc_id}/nodes/{ref}",
-        operation_id="update_node",
-        response_model=NodeUpdateResponse,
-        summary="Replace one node, returning the ref it has afterwards.",
+    @app.get(
+        "/documents/{doc_id:path}",
+        operation_id="read_document",
+        response_model=OrgDocument,
+        summary="The whole document, as canonical JSON with refs assigned.",
     )
-    def update_node(
-        doc_id: str, ref: str, node: dict[str, Any], store: OrgStore = Store
-    ) -> Any:
+    def read_document(doc_id: str, store: OrgStore = Store) -> Any:
         try:
-            return NodeUpdateResponse(ref=store.update_node(doc_id, ref, node))
-        except StoreError as exc:
-            raise _fail(exc) from exc
-
-    @app.delete(
-        "/documents/{doc_id}/nodes/{ref}",
-        operation_id="delete_node",
-        status_code=204,
-        summary="Delete one node; the refs after it change as a result.",
-    )
-    def delete_node(doc_id: str, ref: str, store: OrgStore = Store) -> None:
-        try:
-            store.delete_node(doc_id, ref)
+            return store.read(doc_id)
         except StoreError as exc:
             raise _fail(exc) from exc
 
@@ -264,4 +219,77 @@ def create_app(provider: StoreProvider, title: str = "org store"):
         except StoreError as exc:
             raise _fail(exc) from exc
 
+    if editable:
+        _add_editing(app, Store, _fail)
     return app
+
+
+def _add_editing(app, Store, _fail) -> None:
+    """Add the operations that change documents to APP."""
+
+    @app.post(
+        "/documents",
+        operation_id="create_document",
+        response_model=CreatedResponse,
+        status_code=201,
+        summary="Store a new document.",
+    )
+    def create_document(body: CreateRequest, store: OrgStore = Store) -> Any:
+        try:
+            return CreatedResponse(
+                doc_id=store.create(body.document, path_hint=body.path_hint)
+            )
+        except StoreError as exc:
+            raise _fail(exc) from exc
+
+    @app.put(
+        "/documents/{doc_id:path}/nodes/{ref}",
+        operation_id="update_node",
+        response_model=NodeUpdateResponse,
+        summary="Replace one node, returning the ref it has afterwards.",
+    )
+    def update_node(
+        doc_id: str, ref: str, node: dict[str, Any], store: OrgStore = Store
+    ) -> Any:
+        try:
+            return NodeUpdateResponse(ref=store.update_node(doc_id, ref, node))
+        except StoreError as exc:
+            raise _fail(exc) from exc
+
+    @app.delete(
+        "/documents/{doc_id:path}/nodes/{ref}",
+        operation_id="delete_node",
+        status_code=204,
+        summary="Delete one node; the refs after it change as a result.",
+    )
+    def delete_node(doc_id: str, ref: str, store: OrgStore = Store) -> None:
+        try:
+            store.delete_node(doc_id, ref)
+        except StoreError as exc:
+            raise _fail(exc) from exc
+
+    @app.put(
+        "/documents/{doc_id:path}",
+        operation_id="replace_document",
+        status_code=204,
+        summary="Replace a document's content, keeping its id.",
+    )
+    def replace_document(
+        doc_id: str, document: OrgDocument, store: OrgStore = Store
+    ) -> None:
+        try:
+            store.replace(doc_id, document)
+        except StoreError as exc:
+            raise _fail(exc) from exc
+
+    @app.delete(
+        "/documents/{doc_id:path}",
+        operation_id="delete_document",
+        status_code=204,
+        summary="Delete a document.",
+    )
+    def delete_document(doc_id: str, store: OrgStore = Store) -> None:
+        try:
+            store.delete(doc_id)
+        except StoreError as exc:
+            raise _fail(exc) from exc

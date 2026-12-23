@@ -3,7 +3,7 @@
 #+summary: Full text search over the store, down to the node rather than the file.
 #+audience: user
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/orgface/commands/search.py
 #+source: src/org_store/search.py
 
@@ -21,6 +21,9 @@ org search setup -T src-block             # only source blocks
 org search plan -p CATEGORY=work          # only under headings with that property
 org search plan -d notes.org -n 5         # one document, at most five hits
 #+end_src
+
+The store is first brought up to date with the org files it
+[[file:command-store.org][follows]], so there is nothing to run beforehand.
 
 * What the words mean
 
@@ -42,7 +45,9 @@ Each result prints =DOC_ID:REF=, which [[file:command-store.org][org store node]
 Matching headings and bodies separately is what makes =--scope=
 meaningful — a heading match ranks above a passing mention in prose.
 
-Finding nothing is reported on standard error and exits non-zero.
+Finding nothing is reported on standard error and exits non-zero. The
+report says how many documents the store has, so that a true negative can be
+told from a store that is empty or only partly filled.
 
 * Clickable file names
 
@@ -60,8 +65,8 @@ document, not an org =:ID:=, so Emacs has nothing to look it up by.
 
 Search runs over whichever indexes the active backend keeps. A backend that
 keeps none — the [[file:backend-orgfs.org][org file store]] — says so, rather than returning an empty
-list that would read as "no matches" when it means "never looked". Keeping
-a [[file:backend-sqlite.org][sqlite store]] in [[file:command-sync.org][sync]] alongside your files is the usual answer.
+list that would read as "no matches" when it means "never looked". A
+[[file:backend-sqlite.org][sqlite store]] following your files is the usual answer.
 
 * Related
 

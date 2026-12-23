@@ -16,14 +16,21 @@ an edit here.
 from __future__ import annotations
 
 import logging
+import os
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from org_store.backends import Backend, get, open_backend
+from org_store.backends import BACKENDS, Backend, get, open_backend
 from org_store.service import OrgStore
 from org_store.store import StoreError
+from org_store.vectors import SharedVectors
 
 from . import xdgpaths
 from .config import Config, EmbedService
+
+if TYPE_CHECKING:
+    from org_store.refresh import RefreshReport
 
 log = logging.getLogger(__name__)
 
@@ -43,8 +50,9 @@ def backend(config: Config) -> Backend:
 def location(config: Config) -> Path:
     """Where the active backend keeps its content.
 
-    State rather than cache: this holds content, and deleting it would
-    lose data rather than merely cost a re-fetch.
+    State rather than cache: what is indexed from the configured sources
+    could be read again, but a document added by hand may exist nowhere
+    else.  It is this machine's own, and not for sharing with another.
     """
     chosen = backend(config)
     configured = getattr(config, chosen.setting, None)
@@ -68,6 +76,98 @@ def document_file(config: Config, doc_id: str) -> Path | None:
             return None
         candidate = root / candidate
     return candidate if candidate.is_file() else None
+
+
+def refresh(
+    config: Config,
+    store: OrgStore,
+    *,
+    force: bool = False,
+    announce: Callable[[int], None] | None = None,
+) -> RefreshReport | None:
+    """Bring STORE up to date with the configured sources.
+
+    None when there is nothing to keep up with: no sources are
+    configured, or the store holds the org files itself.
+    """
+    from org_store.refresh import refresh as run
+
+    if store.editable or not config.store_sources:
+        return None
+    try:
+        return run(store, config.store_sources, force=force, announce=announce)
+    except ImportError as exc:
+        raise StorageError(
+            "indexing org files needs the orgfs extra: "
+            f"install orgface[orgfs] ({exc})"
+        ) from exc
+
+
+def shared_vectors(config: Config) -> SharedVectors | None:
+    """Where embedding vectors are shared, if anywhere.
+
+    Nowhere when the directory that would hold it is absent: the default
+    is inside ``~/org``, which a machine without one should not be given.
+    """
+    root = config.store_embeddings
+    if root is None or not root.parent.is_dir():
+        log.debug("not sharing vectors: no directory for %s", root)
+        return None
+    return SharedVectors(root)
+
+
+def check_not_a_source(config: Config, spec: str) -> None:
+    """Refuse to copy between an index and the files it is an index of.
+
+    Outward, that would write a rendering of each file, perhaps of an old
+    version of it, over the file.  Inward, it would index every file a
+    second time under another name.
+    """
+    name, _, where = spec.partition(":")
+    if backend(config).editable or name not in BACKENDS or not where:
+        return
+    if BACKENDS[name].setting != "store_directory":
+        return
+    target = Path(where).expanduser().resolve()
+    for source in config.store_sources:
+        root = source.resolve()
+        if target.is_relative_to(root) or root.is_relative_to(target):
+            raise StorageError(
+                f"{where}: the store already follows the org files in {source}; "
+                "`store refresh` brings it up to date with them"
+            )
+
+
+def file_name(config: Config, doc_id: str) -> str:
+    """What to call a document of an index in a directory of org files.
+
+    An index names a document by its file's full path.  Under the
+    directory common to the configured sources that becomes the path from
+    there, and anywhere else the path less its leading slash, so every
+    document keeps its directories and no two get one name.
+    """
+    path = Path(doc_id)
+    if path.is_absolute():
+        roots = [
+            root if root.is_dir() else root.parent
+            for root in (source.resolve() for source in config.store_sources)
+        ]
+        if roots:
+            common = Path(os.path.commonpath(roots))
+            if path.is_relative_to(common):
+                path = path.relative_to(common)
+        if path.is_absolute():
+            path = path.relative_to(path.anchor)
+    name = str(path)
+    return name if name.endswith(".org") else f"{name}.org"
+
+
+def renamer(config: Config, spec: str) -> Callable[[str], str]:
+    """How documents are renamed when copied to the store SPEC names."""
+    name = spec.partition(":")[0]
+    if BACKENDS[name].setting == "store_directory":
+        return lambda doc_id: file_name(config, doc_id)
+    return lambda doc_id: doc_id
 
 
 def embedders(config: Config) -> list:
@@ -146,7 +246,9 @@ def open_spec(config: Config, spec: str) -> OrgStore:
     log.debug("opening the %s store at %s", chosen.name, target)
     try:
         return OrgStore(
-            open_backend(chosen.name, target, emacs), embedders(config)
+            open_backend(chosen.name, target, emacs),
+            embedders(config),
+            shared_vectors(config),
         )
     except StoreError as exc:
         raise StorageError(str(exc)) from exc
@@ -174,7 +276,9 @@ def open_store(config: Config) -> OrgStore:
         emacs = Emacs(config)
     try:
         return OrgStore(
-            open_backend(chosen.name, location(config), emacs), embedders(config)
+            open_backend(chosen.name, location(config), emacs),
+            embedders(config),
+            shared_vectors(config),
         )
     except StoreError as exc:
         raise StorageError(str(exc)) from exc

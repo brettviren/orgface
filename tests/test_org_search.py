@@ -185,7 +185,7 @@ def test_index_follows_a_replace(store: OrgStore, stored: str) -> None:
     from org_store.model import OrgDocument
 
     assert find(store, "hello")
-    store.replace(
+    store.place(
         stored,
         OrgDocument.model_validate(
             {
@@ -207,14 +207,6 @@ def test_index_follows_a_delete(store: OrgStore, stored: str) -> None:
     """The FTS table is virtual, so nothing cascades into it."""
     assert find(store, "hello")
     store.delete(stored)
-    assert find(store, "hello") == []
-
-
-def test_index_follows_a_node_delete(store: OrgStore, stored: str) -> None:
-    from org_store.model import walk
-
-    block = next(n for n in walk(store.read(stored)) if n.type == "src-block")
-    store.delete_node(stored, block.ref)
     assert find(store, "hello") == []
 
 

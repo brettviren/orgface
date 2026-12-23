@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import gc
 import re
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -255,6 +256,51 @@ def parse_file(path: Path, *, isolated: bool = True) -> OrgDocument:
     except (OSError, UnicodeDecodeError) as exc:
         raise StoreError(f"{path}: {exc}") from exc
     return _parse_isolated(text, str(path)) if isolated else parse(text)
+
+
+def parse_files(
+    paths: Sequence[Path], jobs: int
+) -> Iterator[tuple[Path, OrgDocument | StoreError]]:
+    """Read many files, JOBS at a time, as :func:`parse_file` reads one.
+
+    Workers are kept from file to file, which saves a fork for each.  When
+    a file kills its worker the pool is lost, and which file did it cannot
+    be told, so what remains is read one at a time in isolation: slower,
+    but only the file at fault fails.
+    """
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    from multiprocessing import get_all_start_methods, get_context
+
+    singly = jobs < 2 or len(paths) < 8 or "fork" not in get_all_start_methods()
+    if not singly:
+        import org_parser  # noqa: F401 - imported here so the workers need not
+
+        with ProcessPoolExecutor(jobs, mp_context=get_context("fork")) as pool:
+            futures = [pool.submit(_parse_to_json, path) for path in paths]
+            for done, (path, future) in enumerate(zip(paths, futures)):
+                try:
+                    answer = OrgDocument.model_validate_json(future.result())
+                except StoreError as exc:
+                    answer = exc
+                except BrokenProcessPool:
+                    paths, singly = paths[done:], True
+                    break
+                except Exception as exc:  # noqa: BLE001 - reported, not raised
+                    answer = StoreError(f"{path}: {type(exc).__name__}: {exc}")
+                yield path, answer
+    if singly:
+        for path in paths:
+            try:
+                answer = parse_file(path)
+            except StoreError as exc:
+                answer = exc
+            yield path, answer
+
+
+def _parse_to_json(path: Path) -> str:
+    """Parse one file to canonical JSON.  Runs in a worker."""
+    return parse_file(path, isolated=False).model_dump_json(by_alias=True)
 
 
 def _parse_isolated(text: str, name: str, target: Any = None) -> OrgDocument:

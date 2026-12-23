@@ -3,7 +3,7 @@
 #+summary: Files as the storage, with no database and nothing to import.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-23
 #+source: src/org_store/backends/orgfs.py
 #+source: tests/test_org_orgfs.py
 
@@ -35,8 +35,10 @@ and means the same thing to a person as to the store. Ids never escape the
 root: a caller cannot address =../../etc/passwd= by asking for it.
 
 A =--id= hint is turned into a safe file name — anything outside letters,
-digits, dot, dash and underscore collapses to a dash — and a hint that
-would collide gets a number appended rather than overwriting.
+digits, dot, dash and underscore collapses to a dash, while directories in a
+relative hint are kept — and a hint that would collide gets a number
+appended rather than overwriting. [[file:command-sync.org][Sync]] is not hinting: it copies documents
+that already have names, and keeps those exactly.
 
 * Writing re-renders the whole file
 
@@ -52,7 +54,7 @@ normalisation.
 
 There is nowhere to keep one, and saying so is better than returning an
 empty result that reads as "no matches" when it means "never looked". The
-usual arrangement is to [[file:command-sync.org][sync]] into a [[file:backend-sqlite.org][sqlite store]] and search that.
+usual arrangement is a [[file:backend-sqlite.org][sqlite store]] with the directory among its =sources=.
 
 * Related
 

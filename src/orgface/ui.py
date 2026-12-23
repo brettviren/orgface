@@ -204,6 +204,21 @@ def format_node(summary, colour: bool = False) -> str:
     return head + "\n\n" + indent(summary.text)
 
 
+def format_no_matches(documents: int) -> str:
+    """What to say when a search of a store of DOCUMENTS finds nothing.
+
+    The size is what tells a true negative from a store that was never
+    filled, and an empty store can only be the latter.
+    """
+    if not documents:
+        return (
+            "no matches: the store is empty;"
+            " set [store] sources in the configuration, or use `store add`"
+        )
+    noun = "document" if documents == 1 else "documents"
+    return f"no matches (the store has {documents} {noun})"
+
+
 def format_search_results(
     results: Sequence,
     colour: bool = False,

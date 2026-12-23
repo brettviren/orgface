@@ -108,7 +108,7 @@ def render(
 
     emacs = _emacs(ctx) if needs_emacs else None
 
-    with opened_store(ctx) as store:
+    with opened_store(ctx, fresh=True) as store:
         try:
             wanted = store.list() if everything else rendering.resolve(
                 documents, store.list()

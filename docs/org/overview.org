@@ -32,8 +32,8 @@ The capture half is about *your* notes, in *your* org-roam directory, under
 
 The two halves meet at the org files themselves. A daily note written by
 =org commit= is an ordinary org file, so a store backend can read it; a
-document edited through =org store= is an ordinary org file, so Emacs can
-open it.
+document found with =org search= is an ordinary org file, so Emacs can open
+it.
 
 * What it does not do
 

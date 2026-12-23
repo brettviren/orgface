@@ -12,3 +12,5 @@ wheels/
 *.pyc
 __pycache__
 egg-info.*
+agent.sh
+docs.db

@@ -28,9 +28,18 @@ from .extract import Index, index_document
 from .model import OrgDocument, OrgNodeBase
 from .refs import assign_refs, compute_ref
 from .search import SearchQuery, SearchResult
-from .store import DocId, InvalidDocument, NodeNotFound, StoreBackend, StoreError
+from .store import (
+    DocId,
+    InvalidDocument,
+    NodeNotFound,
+    ReadOnly,
+    SourceFile,
+    StoreBackend,
+    StoreError,
+)
 from .text import document_title, node_text
 from .tree import find
+from .vectors import SharedVectors
 
 log = logging.getLogger(__name__)
 
@@ -72,13 +81,30 @@ class OrgStore:
     the order to try them.  Several may share an identity -- the same
     model behind different services -- and the first that answers is
     used, so a store can be embedded and searched from wherever it is.
+
+    ``shared`` is where vectors are exchanged with other stores, if they
+    are.
     """
 
     def __init__(
-        self, backend: StoreBackend, embedders: Sequence[Embedder] = ()
+        self,
+        backend: StoreBackend,
+        embedders: Sequence[Embedder] = (),
+        shared: SharedVectors | None = None,
     ) -> None:
         self.backend = backend
         self.embedders = list(embedders)
+        self.shared = shared
+
+    @property
+    def editable(self) -> bool:
+        """Whether documents may be edited here.
+
+        Not in a store that is an index of org files: an edit made there
+        would never reach the file, and be lost when the file is next
+        read.
+        """
+        return getattr(self.backend, "editable", True)
 
     # -- documents ----------------------------------------------------------
 
@@ -114,13 +140,33 @@ class OrgStore:
 
     def replace(self, doc_id: DocId, doc: OrgDocument | dict[str, Any]) -> None:
         """Replace a document's content, keeping its id."""
+        self._check_editable(doc_id)
         self.backend.replace_document(doc_id, assign_refs(_coerce(doc), doc_id))
 
+    def place(self, doc_id: DocId, doc: OrgDocument | dict[str, Any]) -> None:
+        """Store a copy of a document kept elsewhere, under the id it has.
+
+        Not an edit, so an index takes it too: this is how one follows
+        what it is an index of.
+        """
+        self.backend.place_document(doc_id, assign_refs(_coerce(doc), doc_id))
+
     def delete(self, doc_id: DocId) -> None:
+        """Delete a document -- unless a refresh would only bring it back."""
+        followed = getattr(self.backend, "source_files", dict)()
+        if doc_id in followed:
+            raise ReadOnly(
+                f"{doc_id}: indexed from a configured source; "
+                "delete the org file instead"
+            )
         self.backend.delete_document(doc_id)
 
     def list(self) -> list[DocId]:
         return list(self.backend.list_documents())
+
+    def count(self) -> int:
+        """How many documents the store holds."""
+        return sum(1 for _ in self.backend.list_documents())
 
     def hash(self, doc_id: DocId) -> str:
         """The content digest sync compares between backends."""
@@ -146,6 +192,7 @@ class OrgStore:
         ref of the node just written is returned -- the ref passed in may
         no longer name it.
         """
+        self._check_editable(doc_id)
         doc, spot = self._locate(doc_id, ref)
         spot.replace(_coerce_node(node))
         self._write_back(doc_id, doc)
@@ -155,9 +202,26 @@ class OrgStore:
 
     def delete_node(self, doc_id: DocId, ref: str) -> None:
         """Remove one node, then reassign refs across the document."""
+        self._check_editable(doc_id)
         doc, spot = self._locate(doc_id, ref)
         spot.remove()
         self._write_back(doc_id, doc)
+
+    # -- the files an index follows -----------------------------------------
+    #
+    # What :mod:`org_store.refresh` needs remembered between runs.
+
+    def source_files(self) -> dict[DocId, SourceFile]:
+        """The org files this index follows, as each was when last read."""
+        return self._capability("source_files", "does not index files")()
+
+    def track(self, doc_id: DocId, file: SourceFile) -> None:
+        """Remember FILE as what DOC_ID was read from."""
+        self._capability("track", "does not index files")(doc_id, file)
+
+    def untrack(self, doc_id: DocId) -> None:
+        """Stop following the file DOC_ID was read from."""
+        self._capability("untrack", "does not index files")(doc_id)
 
     # -- derived views ------------------------------------------------------
 
@@ -203,11 +267,14 @@ class OrgStore:
 
         A semantic search uses the first embedder, of ``query.identity``
         when given, whose identity has vectors here and which answers.
+        Vectors other stores have shared are taken up first, so one
+        machine's embedding is enough for all of them to be searched.
         """
         if not query.semantic:
             answer = self._capability("search", "keeps no search index")
             return answer(query)
         answer = self._capability("semantic_search", "keeps no search index")
+        self.adopt_vectors()
         have = self._capability("embedded_identities", "keeps no embeddings")()
         log.debug("identities with vectors: %s", ", ".join(sorted(have)) or "none")
         embedder = self.choose_embedder(query.identity, among=have)
@@ -225,11 +292,39 @@ class OrgStore:
         that actually changed is embedded again.
 
         Uses the first embedder, of IDENTITY when given, that answers, and
-        says which identity it embedded for.
+        says which identity it embedded for.  A text some other store has
+        shared a vector for is not embedded again.
         """
         run = self._capability("embed", "keeps no embeddings")
         embedder = self.choose_embedder(identity)
-        return {**run(embedder, doc_ids), "identity": embedder.name}
+        done = run(embedder, doc_ids, shared=self.shared)
+        return {**done, "identity": embedder.name}
+
+    def adopt_vectors(self) -> int:
+        """Take up shared vectors for text here that has none.
+
+        Needs no embedding service, only to know which models the
+        configured ones serve.  Returns how many nodes got a vector.
+        """
+        if self.shared is None:
+            return 0
+        adopt = self._capability("adopt_vectors", "keeps no embeddings")
+        adopted = 0
+        for identity, dimensions in dict.fromkeys(
+            (embedder.name, embedder.dimensions) for embedder in self.embedders
+        ):
+            try:
+                adopted += adopt(identity, dimensions, self.shared)
+            except EmbeddingError as exc:
+                log.warning("%s", exc)
+        return adopted
+
+    def share_vectors(self) -> dict[str, int]:
+        """Share every vector here that is not yet; how many, per identity."""
+        if self.shared is None:
+            raise StoreError("no directory is configured for sharing vectors")
+        share = self._capability("share_vectors", "keeps no embeddings")
+        return share(self.shared)
 
     def embedding_status(self) -> dict[str, Any]:
         """How many nodes there are, and how many vectors each identity has."""
@@ -341,6 +436,13 @@ class OrgStore:
             filetags=list(doc.properties.filetags),
             schema_version=doc.schema_version,
         )
+
+    def _check_editable(self, doc_id: DocId) -> None:
+        if not self.editable:
+            raise ReadOnly(
+                f"{doc_id}: this store is an index and cannot be edited; "
+                "edit the org file instead"
+            )
 
     def _locate(self, doc_id: DocId, ref: str):
         """The document and the location of REF within it."""
