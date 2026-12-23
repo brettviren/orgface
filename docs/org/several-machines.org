@@ -1,0 +1,60 @@
+#+title: Several machines
+#+filetags: :concept:user:store:config:
+#+summary: Share the org files and the embedding vectors, never the database.
+#+audience: user
+#+status: current
+#+updated: 2026-12-23
+#+source: src/org_store/refresh.py
+#+source: src/org_store/vectors.py
+#+source: tests/test_org_vectors.py
+
+When the same org files are on several machines, by syncthing or git or
+anything else, each machine keeps a store of its own and brings it up to
+date from the files. There is nothing to synchronise between the stores.
+
+| What | Where | Shared |
+|---|
+| Org files | =~/org= | yes |
+| Embedding vectors | =~/org/.embeddings= | yes |
+| The store | =~/.local/state/orgface/store.sqlite= | no |
+
+* Not the database
+
+A sqlite database is one file that changes in place. Given to a file
+synchroniser, two machines' changes become a conflict, one copy wins, and
+the rest is set aside. The copy that wins may be one a machine has just
+made and not yet filled, and every search then finds nothing.
+
+It is not needed either. The org files are already shared, and
+[[file:command-store.org][following them]] is quick.
+
+* But the vectors
+
+[[file:semantic-search.org][Embedding]] is slow enough to want doing only once. Vectors are therefore put
+in a directory of files that are never modified, so that a synchroniser has
+no conflicts to make: see [[file:embeddings.org][Embeddings in the store]]. Run =org store embed= on any
+machine. Once the files arrive, the others find by meaning without embedding
+anything themselves.
+
+- Give the model the same =identity= in every machine's =[[embed]]=, whatever
+  each service calls it. Vectors are only shared under one identity.
+- A vector of 768 numbers takes about 3 kB, so expect some 3 MB for every
+  thousand distinct pieces of text. A device that only reads the org files,
+  such as a phone, can be told to ignore =.embeddings=.
+- If the org directory is also a git repository, add =.embeddings/= to its
+  =.gitignore=.
+- The =embeddings= setting of =[store]= puts the directory somewhere else, and
+  =""= turns sharing off.
+
+* Vectors you already have
+
+#+begin_src sh
+org store embed share                # from this machine's store
+org store embed share old.sqlite     # from another database
+#+end_src
+
+* Related
+
+- [[file:configuration.org][Configuration]] :: =sources=, =embeddings= and host files.
+- [[file:command-sync.org][org store sync]] :: for copying documents, not for this.
+- [[file:xdg-locations.org][XDG locations]] :: where the store is by default.
