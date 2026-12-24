@@ -17,6 +17,8 @@ from contextlib import contextmanager
 
 import click
 
+from ..completers import complete_identity
+
 #: Every command takes ``-h`` as well as ``--help``.
 HELP = {"help_option_names": ["-h", "--help"]}
 
@@ -98,6 +100,7 @@ identity_option = click.option(
     "-i",
     "--identity",
     metavar="IDENTITY",
+    shell_complete=complete_identity,
     help="Use only embedding services of this model identity.",
 )
 

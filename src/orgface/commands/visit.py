@@ -12,6 +12,7 @@ import click
 
 from .. import dailies, dates
 from ..cli import Context, pass_context
+from ..completers import complete_visit
 from ..config import ConfigError, todo_file
 from ..emacs import DaemonError, Emacs
 from ..locations import LocationError, resolve
@@ -21,7 +22,7 @@ TODO = "todo"
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
-@click.argument("words", nargs=-1, metavar="[DATE|todo]...")
+@click.argument("words", nargs=-1, metavar="[DATE|todo]...", shell_complete=complete_visit)
 @click.option(
     "-T",
     "--topic",

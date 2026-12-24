@@ -9,6 +9,12 @@ import click
 
 from .. import ui
 from ..cli import Context, pass_context
+from ..completers import (
+    complete_document,
+    complete_node_type,
+    complete_property,
+    complete_tag,
+)
 from . import (
     HELP,
     colour_option,
@@ -39,6 +45,7 @@ from . import (
     "tags",
     multiple=True,
     metavar="TAG",
+    shell_complete=complete_tag,
     help="Only within headings carrying TAG. Repeatable.",
 )
 @click.option(
@@ -47,6 +54,7 @@ from . import (
     "node_types",
     multiple=True,
     metavar="TYPE",
+    shell_complete=complete_node_type,
     help="Only nodes of this type, e.g. headline or src-block. Repeatable.",
 )
 @click.option(
@@ -55,6 +63,7 @@ from . import (
     "properties",
     multiple=True,
     metavar="KEY=VALUE",
+    shell_complete=complete_property,
     help="Only within headings whose property KEY is VALUE. Repeatable.",
 )
 @click.option(
@@ -63,6 +72,7 @@ from . import (
     "doc_ids",
     multiple=True,
     metavar="ID",
+    shell_complete=complete_document,
     help="Only within this document. Repeatable.",
 )
 @click.option(

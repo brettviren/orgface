@@ -11,6 +11,7 @@ import click
 
 from .. import dailies, dates, ui
 from ..cli import Context, pass_context
+from ..completers import complete_day
 from ..emacs import DaemonError, Emacs
 from ..locations import LocationError, resolve
 from . import colour_option
@@ -23,6 +24,7 @@ from . import colour_option
     "--after",
     "since",
     metavar="DATE",
+    shell_complete=complete_day,
     help="Only entries at or after DATE, e.g. 2026-07-01 or '2 weeks ago'.",
 )
 @click.option(
@@ -30,6 +32,7 @@ from . import colour_option
     "--before",
     "until",
     metavar="DATE",
+    shell_complete=complete_day,
     help="Only entries at or before DATE.",
 )
 @click.option(

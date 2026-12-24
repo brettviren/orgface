@@ -13,6 +13,12 @@ import click
 
 from ...cli import pass_context
 from ...commands import HELP
+from ...completers import (
+    complete_indico_instance,
+    complete_indico_type,
+    complete_indico_view,
+    complete_words,
+)
 from ...config import ConfigError, resolve_section
 from ..mirror import mirror_command
 from . import convert as converting
@@ -39,8 +45,8 @@ def _adhoc(**options) -> View | None:
 
 
 @click.command("indico", context_settings=HELP)
-@click.argument("views", nargs=-1, metavar="[VIEW]...")
-@click.option("-i", "--instance", "only", multiple=True, metavar="NAME", help="Only this site; repeat for several.")
+@click.argument("views", nargs=-1, metavar="[VIEW]...", shell_complete=complete_indico_view)
+@click.option("-i", "--instance", "only", multiple=True, metavar="NAME", shell_complete=complete_indico_instance, help="Only this site; repeat for several.")
 @click.option("--category", multiple=True, type=int, metavar="N", help="Slurp this category and all below it.")
 @click.option("--event", multiple=True, type=int, metavar="N", help="Slurp this event.")
 @click.option("--favorites", is_flag=True, help="Slurp the categories I have favorited on the site.")
@@ -49,8 +55,8 @@ def _adhoc(**options) -> View | None:
 @click.option("--title", metavar="REGEX", help="Keep only events with a title that matches.")
 @click.option("--detail", type=click.Choice(DETAILS), help="Events only, or also their agendas. Default: events.")
 @click.option("--materials", type=click.Choice(MATERIALS), help="Download the files of all, or only my, contributions.")
-@click.option("--since", metavar="WHEN", help="First day: all, incremental, 2025-03-01, -90d. Default: all.")
-@click.option("--until", metavar="WHEN", help="Last day: all, today, 2025-03-31, +1y. Default: +1y.")
+@click.option("--since", metavar="WHEN", shell_complete=complete_words("all", "incremental", "today"), help="First day: all, incremental, 2025-03-01, -90d. Default: all.")
+@click.option("--until", metavar="WHEN", shell_complete=complete_words("all", "today"), help="Last day: all, today, 2025-03-31, +1y. Default: +1y.")
 @click.option("-d", "--directory", type=click.Path(file_okay=False, path_type=Path), help="Keep everything here.")
 @click.option("-n", "--plan", is_flag=True, help="Say what would be fetched, and fetch nothing.")
 @click.option("--check", is_flag=True, help="Try each site and its credentials, and fetch nothing.")
@@ -152,7 +158,7 @@ orger = mirror_command(
     "--to", "output", type=click.Path(file_okay=False, path_type=Path),
     help="The directory of org files to put the text in. Default: [convert.indico] output, else that of `orger indico`.",
 )
-@click.option("--types", help="Convert only these kinds of file, by extension, separated by commas.")
+@click.option("--types", shell_complete=complete_indico_type, help="Convert only these kinds of file, by extension, separated by commas.")
 @click.option("--again", is_flag=True, help="Convert files that have been converted before too.")
 @click.option("-n", "--plan", is_flag=True, help="Say what would be converted, and convert nothing.")
 @pass_context

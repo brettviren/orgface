@@ -15,6 +15,7 @@ from .. import dates
 from .. import templates as tmpl
 from .. import ui
 from ..cli import Context, pass_context
+from ..completers import complete_tags, complete_template
 from ..emacs import DaemonError, Emacs
 
 
@@ -38,6 +39,7 @@ def capture_options(default: str) -> Callable[[Callable], Callable]:
             "--template",
             "template_spec",
             metavar="SPEC",
+            shell_complete=complete_template,
             help="Dailies capture template to use, named by its key, its 0-based "
             f"index, or its description. Defaults to {default}. The built-in "
             "'todo' is the first template with its headline marked TODO.",
@@ -54,6 +56,7 @@ def capture_options(default: str) -> Callable[[Callable], Callable]:
             "--tag",
             "tag_specs",
             metavar="TAG",
+            shell_complete=complete_tags,
             multiple=True,
             help="Add TAG to the headline, whatever the template. One tag, or several "
             "separated by commas or colons ('a,b', 'a:b'); may be given more than once.",

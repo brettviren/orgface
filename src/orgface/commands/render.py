@@ -11,6 +11,7 @@ import click
 
 from .. import ui
 from ..cli import Context, pass_context
+from ..completers import complete_document, complete_file
 from . import HELP, opened_store
 
 #: Named here rather than imported, so that ``org render --help`` costs
@@ -20,7 +21,7 @@ FORMATS = ("html",)
 
 
 @click.command(context_settings=HELP)
-@click.argument("documents", nargs=-1, metavar="[ID]...")
+@click.argument("documents", nargs=-1, metavar="[ID]...", shell_complete=complete_document)
 @click.option(
     "-a",
     "--all",
@@ -57,6 +58,7 @@ FORMATS = ("html",)
     "-o",
     "--output",
     metavar="PATH",
+    shell_complete=complete_file,
     help="Write here: a file, a directory, or - for standard output.",
 )
 @pass_context

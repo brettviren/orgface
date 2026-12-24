@@ -11,6 +11,7 @@ from dataclasses import replace
 import click
 
 from ..cli import Context, pass_context
+from ..completers import complete_run_node
 from ..config import ConfigError, parse_duration
 from ..jobs import lock, report, runner
 from . import HELP
@@ -22,7 +23,7 @@ LOCKED = 75
 
 
 @click.command(context_settings=HELP, no_args_is_help=True)
-@click.argument("nodes", nargs=-1, metavar="[NODE]...")
+@click.argument("nodes", nargs=-1, metavar="[NODE]...", shell_complete=complete_run_node)
 @click.option("--all", "everything", is_flag=True, help="Run every node.")
 @click.option("-n", "--dry-run", is_flag=True, help="Show what would run, and in what order.")
 @click.option("--status", is_flag=True, help="Show how the last run went; run nothing.")

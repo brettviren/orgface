@@ -13,6 +13,7 @@ from .. import context as runctx
 from .. import templates as tmpl
 from .. import ui
 from ..cli import Context, pass_context
+from ..completers import complete_topic
 from ..emacs import DaemonError, Emacs
 
 
@@ -30,6 +31,7 @@ from ..emacs import DaemonError, Emacs
     "-T",
     "--topic",
     metavar="TOPIC",
+    shell_complete=complete_topic,
     help="Capture into this org-roam topic instead of the configured one. "
     "The topic is created if it does not exist yet.",
 )

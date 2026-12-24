@@ -11,6 +11,7 @@ import click
 
 from ...cli import pass_context
 from ...commands import HELP
+from ...completers import complete_github_field, complete_passname
 from ...config import resolve_section
 from ..mirror import mirror_command
 from . import core
@@ -29,14 +30,14 @@ def slurp() -> None:
 
 @slurp.command(context_settings=HELP)
 @click.option("--token", metavar="TOKEN", help="API token. Visible to other users of this computer while it runs; prefer the environment or pass.")
-@click.option("--token-passname", metavar="NAME", help="pass(1) entry whose first line is the token.")
+@click.option("--token-passname", metavar="NAME", shell_complete=complete_passname, help="pass(1) entry whose first line is the token.")
 @click.option(
     "-d", "--directory", "recent_directory",
     type=click.Path(file_okay=False, path_type=Path),
     help="Write the dump here instead of the configured directory.",
 )
 @click.option(
-    "--include", multiple=True, metavar="FIELD",
+    "--include", multiple=True, metavar="FIELD", shell_complete=complete_github_field,
     help="Fetch only this part of the data, e.g. events; repeat for several. Default: all.",
 )
 @click.option(

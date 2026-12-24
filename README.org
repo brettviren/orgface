@@ -295,6 +295,13 @@ orgface completions -s bash    # print the code
 For zsh, put ~fpath+=~/.zfunc~ before =compinit= in =~/.zshrc=. An existing
 file is only overwritten with =-f/--force=.
 
+Besides commands and options, this completes documents, node refs, tags,
+properties and org-roam topics from the store, days with a daily note, =org run=
+nodes, Indico views and sites and embedding identities from the config file, and
+formats for =org convert=. They are looked up at each TAB, in the store as it was
+last refreshed. Capture templates (=commit -t=) complete only while the daemon is
+running and has been used by orgface; completing never starts it.
+
 ** org slurp and org orger
 
 Two command trees whose subcommands are /sources/ of data. =org slurp=

@@ -17,6 +17,12 @@ from pathlib import Path
 import click
 
 from ..cli import Context, pass_context
+from ..completers import (
+    complete_convertible,
+    complete_file,
+    complete_input_format,
+    complete_output_format,
+)
 from ..sources import registry
 from . import HELP
 from .sourcegroup import SourceGroup
@@ -56,20 +62,23 @@ slurp has kept, and `orgface convert SOURCE --help` for one of them.
 
 
 @click.command(name="convert", context_settings=HELP, help=FILES_HELP, short_help="Convert files to and from org.")
-@click.argument("files", nargs=-1, metavar="[FILE]...")
+@click.argument("files", nargs=-1, metavar="[FILE]...", shell_complete=complete_convertible)
 @click.option(
     "-f", "-r", "--from", "--read", "source",
     metavar="FORMAT",
+    shell_complete=complete_input_format,
     help="The format to read; the same as pandoc's -f/--from and -r/--read.",
 )
 @click.option(
     "-t", "-w", "--to", "--write", "target",
     metavar="FORMAT",
+    shell_complete=complete_output_format,
     help="The format to write; the same as pandoc's -t/--to and -w/--write.",
 )
 @click.option(
     "-o", "--output",
     metavar="FILE",
+    shell_complete=complete_file,
     help="Write here, or to standard output if this is - or is not given.",
 )
 @click.option(

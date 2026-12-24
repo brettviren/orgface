@@ -13,6 +13,13 @@ import click
 
 from .. import ui
 from ..cli import Context, pass_context
+from ..completers import (
+    complete_backend,
+    complete_document,
+    complete_editable,
+    complete_ref,
+    complete_removable,
+)
 from . import (
     HELP,
     announce_refresh,
@@ -157,7 +164,7 @@ def list_documents(ctx: Context, colour: str) -> None:
 
 
 @store.command(context_settings=HELP, no_args_is_help=True)
-@click.argument("doc_id", metavar="ID")
+@click.argument("doc_id", metavar="ID", shell_complete=complete_document)
 @click.option("--json", "as_json", is_flag=True, help="Print the canonical JSON.")
 @colour_option
 @pass_context
@@ -175,7 +182,7 @@ def show(ctx: Context, doc_id: str, as_json: bool, colour: str) -> None:
 
 
 @store.command("rm", context_settings=HELP, no_args_is_help=True)
-@click.argument("doc_id", metavar="ID")
+@click.argument("doc_id", metavar="ID", shell_complete=complete_removable)
 @pass_context
 def remove(ctx: Context, doc_id: str) -> None:
     """Delete a document and everything derived from it.
@@ -189,8 +196,8 @@ def remove(ctx: Context, doc_id: str) -> None:
 
 
 @store.command(context_settings=HELP, no_args_is_help=True)
-@click.argument("doc_id", metavar="ID")
-@click.argument("ref")
+@click.argument("doc_id", metavar="ID", shell_complete=complete_document)
+@click.argument("ref", shell_complete=complete_ref)
 @click.option("--json", "as_json", is_flag=True, help="Print the node as JSON.")
 @colour_option
 @pass_context
@@ -209,7 +216,7 @@ def node(ctx: Context, doc_id: str, ref: str, as_json: bool, colour: str) -> Non
 
 
 @store.command("rm-node", context_settings=HELP, no_args_is_help=True)
-@click.argument("doc_id", metavar="ID")
+@click.argument("doc_id", metavar="ID", shell_complete=complete_editable)
 @click.argument("ref")
 @pass_context
 def remove_node(ctx: Context, doc_id: str, ref: str) -> None:
@@ -240,7 +247,7 @@ def reindex(ctx: Context) -> None:
 
 
 @store.command(context_settings=HELP, no_args_is_help=True)
-@click.argument("target", metavar="BACKEND[:PATH]")
+@click.argument("target", metavar="BACKEND[:PATH]", shell_complete=complete_backend)
 @click.option(
     "--pull",
     is_flag=True,

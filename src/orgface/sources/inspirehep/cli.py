@@ -12,6 +12,7 @@ import click
 
 from ...cli import pass_context
 from ...commands import HELP
+from ...completers import complete_inspirehep_part
 from ...config import resolve_section
 from ..mirror import mirror_command
 from . import core
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
     help="Write the dump here instead of the configured directory.",
 )
 @click.option(
-    "--include", multiple=True, metavar="PART",
+    "--include", multiple=True, metavar="PART", shell_complete=complete_inspirehep_part,
     help=f"Fetch only this part of the data; repeat for several. One of {', '.join(core.PARTS)}. Default: all.",
 )
 @pass_context

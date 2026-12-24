@@ -15,7 +15,7 @@ from pathlib import Path
 
 import click
 
-from . import __version__, logs
+from . import __version__, completers, logs
 from .completions import add_completions
 from .config import Config, ConfigError, load
 
@@ -63,6 +63,7 @@ pass_context = click.make_pass_decorator(Context)
     "-s",
     "--server-name",
     metavar="NAME",
+    shell_complete=completers.complete_server,
     help="Emacs server name for the managed daemon.",
 )
 @click.option(
@@ -70,12 +71,23 @@ pass_context = click.make_pass_decorator(Context)
     metavar="DURATION",
     help="Idle time before the daemon exits, e.g. 30m or 'never'.",
 )
-@click.option("--emacs", metavar="PROGRAM", help="The emacs executable.")
-@click.option("--emacsclient", metavar="PROGRAM", help="The emacsclient executable.")
+@click.option(
+    "--emacs",
+    metavar="PROGRAM",
+    shell_complete=completers.complete_program("emacs"),
+    help="The emacs executable.",
+)
+@click.option(
+    "--emacsclient",
+    metavar="PROGRAM",
+    shell_complete=completers.complete_program("emacsclient"),
+    help="The emacsclient executable.",
+)
 @click.option(
     "-l",
     "--log-sink",
     metavar="SINK",
+    shell_complete=completers.complete_log_sink,
     default="stderr",
     show_default=True,
     help="Where log messages go: 'stderr', 'stdout', or a file path.",
