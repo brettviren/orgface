@@ -16,6 +16,7 @@ from pathlib import Path
 import click
 
 from . import __version__, logs
+from .completions import add_completions
 from .config import Config, ConfigError, load
 
 log = logging.getLogger(__name__)
@@ -105,6 +106,8 @@ def main(
     first use and shut down after it has been idle for the configured
     lifetime.
     """
+    if ctx.invoked_subcommand == "completions":
+        return  # needs no configuration and writes no log
     try:
         logs.setup(log_sink, log_level, os.environ.get(logs.NODE_ENV) or None)
     except logs.LogError as exc:
@@ -163,6 +166,7 @@ def _register() -> None:
     main.add_command(convert.convert)
     main.add_command(orger.orger)
     main.add_command(run.run)
+    add_completions(main, "orgface")
 
 
 _register()

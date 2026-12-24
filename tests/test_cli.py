@@ -10,7 +10,10 @@ which is the documented way to run ``log`` without Emacs.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from datetime import datetime
 
 import pytest
@@ -634,3 +637,61 @@ class TestDaemonCommand:
             runner, workspace, "-s", "other-server", "config", "show"
         )
         assert 'server_name = "other-server"' in result.output
+
+
+class TestCompletionsCommand:
+    @pytest.fixture(autouse=True)
+    def xdg(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "conf"))
+
+    def test_broken_config_and_log_are_not_touched(self, runner, tmp_path):
+        bad = tmp_path / "bad.toml"
+        bad.write_text("not [valid toml", encoding="utf-8")
+        log = tmp_path / "orgface.log"
+        result = run(runner, bad, "-l", str(log), "completions", "-s", "bash")
+        assert result.exit_code == 0, result.output
+        assert "_ORGFACE_COMPLETE=bash_complete" in result.output
+        assert not log.exists()
+
+    def test_output_needs_force_to_overwrite(self, runner, tmp_path):
+        out = tmp_path / "x" / "_orgface"
+        args = ["completions", "-s", "zsh", "-o", str(out)]
+        assert runner.invoke(main, args).exit_code == 0
+        assert out.read_text().startswith("#compdef orgface")
+        result = runner.invoke(main, args)
+        assert result.exit_code != 0 and "--force" in result.output
+        assert runner.invoke(main, [*args, "-f"]).exit_code == 0
+
+    @pytest.mark.parametrize(
+        "shell, path",
+        [
+            ("fish", "conf/fish/completions/orgface.fish"),
+            ("bash", "data/bash-completion/completions/orgface"),
+        ],
+    )
+    def test_install(self, runner, tmp_path, shell, path):
+        result = runner.invoke(main, ["completions", "-s", shell, "-i"])
+        assert result.exit_code == 0, result.output
+        assert result.output.strip() == str(tmp_path / path)
+        assert f"{shell}_complete" in (tmp_path / path).read_text()
+
+    def test_install_needs_a_known_location(self, runner):
+        assert runner.invoke(main, ["completions", "-s", "zsh", "-i"]).exit_code != 0
+
+    def test_the_entry_point_completes(self):
+        """In its own process, as Click takes the program's name from it."""
+        code = "import sys; sys.argv = ['orgface']; from orgface import main; main()"
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            env={
+                **os.environ,
+                "_ORGFACE_COMPLETE": "bash_complete",
+                "COMP_WORDS": "orgface comp",
+                "COMP_CWORD": "1",
+            },
+            capture_output=True,
+            text=True,
+        )
+        assert result.stdout.splitlines() == ["plain,completions"]
+        assert result.stderr == ""

@@ -282,6 +282,19 @@ where it came from, =org config init= creates a default config file if none
 exists, =org config paths= the XDG locations in use, and =org config clear-cache=
 forgets the cached org-roam locations.
 
+** org completions
+
+Shell completion, for the program name =orgface=:
+
+#+begin_src sh
+orgface completions -i         # install for the current shell (bash or fish)
+orgface completions -s zsh -o ~/.zfunc/_orgface
+orgface completions -s bash    # print the code
+#+end_src
+
+For zsh, put ~fpath+=~/.zfunc~ before =compinit= in =~/.zshrc=. An existing
+file is only overwritten with =-f/--force=.
+
 ** org slurp and org orger
 
 Two command trees whose subcommands are /sources/ of data. =org slurp=
