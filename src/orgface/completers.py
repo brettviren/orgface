@@ -94,8 +94,8 @@ def _typeable(value: str) -> bool:
     shell = os.environ.get("_ORGFACE_COMPLETE", "").partition("_")[0]
     if shell == "bash":  # which does not quote it
         return not re.search(r"\s", value)
-    if shell == "fish":  # for which click cuts it at a comma
-        return not re.search(r"[,\t\n]", value)
+    if shell == "fish":
+        return not re.search(r"[\t\n]", value)
     return "\n" not in value
 
 

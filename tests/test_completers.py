@@ -156,7 +156,7 @@ def test_topics(root, stored, monkeypatch):
     monkeypatch.setenv("_ORGFACE_COMPLETE", "bash_complete")
     assert values("note", "-T") == ["Alpha"]
     monkeypatch.setenv("_ORGFACE_COMPLETE", "fish_complete")
-    assert values("note", "-T") == ["Alpha", "Beta blocker"]
+    assert values("note", "-T") == ["Alpha", "Beta blocker", "Beta, too"]
 
 
 def test_days(root):
