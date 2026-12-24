@@ -14,3 +14,4 @@ __pycache__
 egg-info.*
 agent.sh
 docs.db
+uv.lock
