@@ -75,17 +75,15 @@ def format_entry(entry: Entry, colour: bool = False) -> str:
         style(f"entry {entry.short_ident()}", "yellow", colour)
         + style(f"  ({entry.path.name})", "cyan", colour)
     ]
-    lines.append(f"Date:   {format_datetime(entry)}")
+    if entry.dated:
+        lines.append(f"Date:   {format_datetime(entry)}")
     if entry.tags:
         lines.append("Tags:   " + format_tags(entry.tags))
     origin = {"User:": entry.user, "Host:": entry.host, "Path:": entry.directory}
     lines += [f"{label:<8}{value}" for label, value in origin.items() if value]
     lines.append("")
 
-    heading = entry.heading or "(untitled)"
-    if entry.todo:
-        heading = f"{entry.todo} {heading}"
-    lines.append("    " + style(heading, None, colour, bold=True))
+    lines.append("    " + style(entry.headline, None, colour, bold=True))
 
     body = entry.body.strip("\n")
     if body:
@@ -100,13 +98,20 @@ def format_oneline(entry: Entry, colour: bool = False) -> str:
         if entry.timestamp is not None
         else entry.day.isoformat() + "      "
     )
-    heading = entry.heading or "(untitled)"
-    if entry.todo:
-        heading = f"{entry.todo} {heading}"
     return (
         style(entry.short_ident(), "yellow", colour)
         + f" {stamp} "
-        + heading
+        + entry.headline
+    )
+
+
+def format_brief(entries: Sequence[Entry], colour: bool = False) -> str:
+    """A line each: the date, blank if there is no telling, and the headline."""
+    return "\n".join(
+        style(f"{entry.when:%Y-%m-%d}" if entry.dated else " " * 10, "yellow", colour)
+        + "  "
+        + entry.headline
+        for entry in entries
     )
 
 

@@ -46,10 +46,11 @@ They are those of [[file:command-commit.org][org commit]], with two differences:
 
 The user, host and directory are recorded as [[file:command-commit.org][org commit]] records them, and
 =--user=, =--host= and =--path= override them. [[file:command-log.org][org log]] reads only the daily
-notes, so look for them with [[file:command-search.org][org search]] =-p= instead.
+notes, so list them with [[file:command-list.org][org list]] =todos= instead.
 
 * Related
 
+- [[file:command-list.org][org list]] :: =org list todos= reads them back.
 - [[file:command-commit.org][org commit]] :: the same, into the daily note.
 - [[file:capture-templates.org][Capture templates]] :: what =-t= chooses from.
 - [[file:configuration.org][Configuration]] :: =todo.file=.

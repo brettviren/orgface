@@ -1,0 +1,81 @@
+#+title: org list
+#+filetags: :command:user:capture:
+#+summary: List recent commits, notes or todos, a line each or in full.
+#+audience: user
+#+status: current
+#+updated: 2026-12-25
+#+source: src/orgface/commands/list.py
+#+source: src/orgface/listing.py
+#+source: src/orgface/dailies.py
+
+List the recent entries that one of the capture commands writes, newest
+first, each as a line with its date and headline.
+
+#+begin_src sh
+org list commits
+org list notes --since "2 weeks ago"
+org list todos --path . --children
+org list --long todos -n 5
+#+end_src
+
+* What is listed
+
+The argument names a command, in the singular or plural, and what is listed
+is the file or files that command writes to:
+
+| Argument | Entries |
+|---|---|
+| =commit=, =commits= | Those of the [[file:daily-notes.org][daily notes]], as [[file:command-commit.org][org commit]] writes |
+| =note=, =notes= | Those of the [[file:note-topics.org][topic]] named by =note.topic=, as [[file:command-note.org][org note]] writes |
+| =todo=, =todos= | Those of the file named by =todo.file=, as [[file:command-todo.org][org todo]] writes |
+
+Every top level heading there is an entry, including one typed in by hand.
+A TODO made by =org commit -t todo= is in a daily note, so it is listed with
+the commits. A note put in another topic with =org note -T= is not listed.
+
+The topic is found by asking the [[file:emacs-daemon.org][Emacs daemon]], which is started if need be.
+The others are read without it.
+
+* Options
+
+=-l= or =--long= shows entries in full: date, tags, user, host, path and text.
+[[file:command-log.org][org log]] is =org list --long commits=, and its page describes the other
+options, which are the same but for =--oneline=.
+
+* State
+
+=--state= selects by the TODO state of the headline. States can be combined,
+here from the loosest binding to the tightest:
+
+| Word | Symbol | Example |
+|---|---|---|
+| =or= | =,= or a vertical bar | =TODO,NEXT= |
+| =and= | =&= | =not TODO and not DONE= |
+| =not= | =!= | =not DONE= |
+
+Parentheses group, and case does not matter. Quote anything with a space or
+a symbol other than the comma.
+
+#+begin_src sh
+org list todos --state TODO,NEXT
+org list todos --state "not (DONE or CANCELLED)"
+#+end_src
+
+A headline without a state matches =not DONE=. Any word in capitals that
+starts a headline is taken as its state, since org lets you define your own.
+
+* Dates
+
+The date is when an entry was written, from its timestamp. A deadline, or
+the time a TODO was marked done, is not used. An entry in a daily note
+without a timestamp has the date of the note. Elsewhere the date is left
+blank; such entries come last, and =--since=, =--until= and =--today= leave
+them out. Whether =org todo= writes a timestamp is up to the
+[[file:capture-templates.org][capture template]].
+
+* Related
+
+- [[file:command-show.org][org show]] :: showing particular entries in full.
+- [[file:command-log.org][org log]] :: the daily entries in full.
+- [[file:command-visit.org][org visit]] :: opening any of these files in Emacs.
+- [[file:command-search.org][org search]] :: searching content rather than listing it by date.

@@ -3,7 +3,7 @@
 #+summary: A reading order through the pages for someone using the commands.
 #+audience: user
 #+status: current
-#+updated: 2026-12-23
+#+updated: 2026-12-25
 #+source: README.org
 #+source: src/orgface/commands
 
@@ -19,6 +19,7 @@ alias org=orgface
 org commit -m "Fixed the thing" -m "Took all day."
 org note -m "Fixed the thing" -m "Took all day."
 org log --today
+org list todos
 org visit yesterday
 org daemon status
 
@@ -34,7 +35,7 @@ and you know what the tool does; read the second and you can run it.
 - First :: [[file:overview.org][What orgface is]], then [[file:glossary.org][Glossary]].
 - Second :: [[file:installation.org][Installation]], [[file:configuration.org][Configuration]], [[file:emacs-daemon.org][The Emacs daemon]].
 - Third, the capture half :: [[file:command-commit.org][org commit]], [[file:command-todo.org][org todo]], [[file:command-note.org][org note]],
-  [[file:command-log.org][org log]], [[file:command-visit.org][org visit]].
+  [[file:command-list.org][org list]], [[file:command-show.org][org show]], [[file:command-log.org][org log]], [[file:command-visit.org][org visit]].
 - Third, the store half :: [[file:content-store.org][The content store]], [[file:command-store.org][org store]],
   [[file:command-search.org][org search]], [[file:command-render.org][org render]].
 - Fourth, the detail :: everything under the outline below — what a
@@ -59,6 +60,8 @@ Each topic followed by everything beneath it.
       - [[file:capture-templates.org][Capture templates]]
       - [[file:capture-safety.org][Capture safety]]
     - [[file:command-todo.org][org todo]]
+    - [[file:command-list.org][org list]]
+    - [[file:command-show.org][org show]]
     - [[file:command-log.org][org log]]
       - [[file:date-spellings.org][Date spellings]]
   - [[file:note-topics.org][Note topics]]

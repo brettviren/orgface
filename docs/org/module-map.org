@@ -3,7 +3,7 @@
 #+summary: Which source file holds what, for both packages.
 #+audience: developer
 #+status: current
-#+updated: 2026-12-23
+#+updated: 2026-12-25
 #+source: src/orgface
 #+source: src/org_store
 
@@ -24,7 +24,7 @@ imports =orgface=.
 - =emacs.py=, =elisp.py=, =bootstrap.el= :: the [[file:emacs-daemon.org][daemon]] and the JSON bridge.
 - =templates.py= :: [[file:capture-templates.org][capture template]] selection, filling and escaping.
 - =context.py= :: the [[file:note-context.org][context]] a note records.
-- =dailies.py=, =dates.py=, =locations.py= :: reading
+- =dailies.py=, =listing.py=, =states.py=, =dates.py=, =locations.py= :: reading
   [[file:daily-notes.org][daily notes]], [[file:date-spellings.org][date spellings]], and where org-roam keeps things.
 
 * org_store — the library

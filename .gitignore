@@ -16,3 +16,4 @@ agent.sh
 docs.db
 uv.lock
 .python-version
+.kata.local.toml

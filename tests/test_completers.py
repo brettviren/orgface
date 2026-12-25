@@ -177,6 +177,16 @@ def test_days(root):
     assert values("visit", "last") == []
 
 
+def test_entries(root, monkeypatch):
+    monkeypatch.setenv("ORGFACE_TODO_FILE", str(root / "todo.org"))
+    assert values("list", "todos", "--state") == ["TODO", "DONE"]
+    (root / "todo.org").write_text("* TODO One thing\n* WAIT Other\n", encoding="utf-8")
+    assert values("log", "--state", prefix="TODO,") == ["TODO,DONE", "TODO,WAIT"]
+    assert values("show", "todo") == ["WAIT Other", "TODO One thing"]
+    assert values("show", "todos", prefix="W") == ["WAIT Other"]
+    assert values("show", "note") == []
+
+
 def test_configured_names(root):
     assert values("run") == ["github", "orger.github", "slurp.github"]
     assert values("run", "github") == ["orger.github", "slurp.github"]
@@ -255,7 +265,7 @@ def test_templates_without_a_daemon_that_can_say(root, monkeypatch, body):
 COMPLETED = [
     ("store", "show"), ("store", "rm"), ("store", "node", "x"), ("render",), ("search", "-t"),
     ("search", "-T"), ("search", "-p"), ("search", "-i"), ("commit", "--tag"), ("note", "-T"),
-    ("visit", "-T"), ("log", "--since"), ("log", "--user"), ("commit", "--host"), ("run",), ("slurp", "indico"), ("slurp", "indico", "-i"),
+    ("visit", "-T"), ("log", "--since"), ("show", "commit"), ("log", "--user"), ("commit", "--host"), ("run",), ("slurp", "indico"), ("slurp", "indico", "-i"),
     ("-s",),
 ]
 

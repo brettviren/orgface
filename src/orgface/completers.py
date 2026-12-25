@@ -373,6 +373,34 @@ def complete_template(ctx, incomplete):
     return [(t.key, t.description) for t in templates.offered(templates.parse_templates(raw))]
 
 
+# -- entries ----------------------------------------------------------------
+
+
+@completer
+def complete_state(ctx, incomplete):
+    """The last of several states separated by commas: org's own and those of todos."""
+    from . import listing
+
+    known = dict.fromkeys(("TODO", "DONE"))
+    try:
+        todos = listing.entries(configuration(ctx), "todo", offline=True)
+        known.update(dict.fromkeys(entry.todo for entry in todos if entry.todo))
+    except Exception:  # noqa: BLE001 -- there may be no todo file
+        pass
+    return _last_term(lambda: known, incomplete)
+
+
+@completer
+def complete_ident(ctx, incomplete):
+    """Headlines of the taxon already named, but not of notes, as that takes Emacs."""
+    from . import listing
+
+    taxon = listing.singular(ctx.params["taxon"])
+    entries = listing.entries(configuration(ctx), taxon, offline=True)
+    found = {e.headline: None for e in entries if e.headline.startswith(incomplete)}
+    return [(headline, None) for headline in list(found)[:MANY]]
+
+
 # -- the configuration ------------------------------------------------------
 
 

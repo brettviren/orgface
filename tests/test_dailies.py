@@ -225,3 +225,19 @@ class TestPlanning:
         assert entry.user == "someone"
         assert entry.timestamp == datetime(2026, 7, 31, 6, 17)
         assert entry.body == "DEADLINE: <2026-12-04 Fri>\nSoon."
+
+
+def test_deadline_and_logbook_do_not_date_an_entry(tmp_path):
+    """When a TODO is due or was done is not when it was written."""
+    planning = "DEADLINE: <2026-08-20 Thu>\n"
+    logbook = ':LOGBOOK:\n- State "DONE" from "TODO" [2026-08-10 Mon 10:35]\n:END:\n'
+    path = tmp_path / "2026-08-01.org"
+    path.write_text(
+        f"* DONE with\n{planning}{logbook}<2026-08-01 Sat 13:50>\ntext\n"
+        f"* DONE without\n{planning}{logbook}text\n",
+        encoding="utf-8",
+    )
+    stamped, unstamped = parse_note(path).entries
+    assert stamped.timestamp == datetime(2026, 8, 1, 13, 50)
+    assert unstamped.timestamp is None and unstamped.when == datetime(2026, 8, 1)
+    assert stamped.body == unstamped.body == f"{planning}{logbook}text"

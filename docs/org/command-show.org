@@ -1,0 +1,38 @@
+#+title: org show
+#+filetags: :command:user:capture:
+#+summary: Show particular commits, notes or todos in full.
+#+audience: user
+#+status: current
+#+updated: 2026-12-25
+#+source: src/orgface/commands/show.py
+#+source: src/orgface/listing.py
+
+Show the entries you name in full, as [[file:command-list.org][org list]] =--long= does.
+
+#+begin_src sh
+org show todo "uv cache"
+org show commit 068075f1#2
+org show note 068075f1-de9f-4679-b5e5-ad0ab32d4805
+#+end_src
+
+The first argument is =commit=, =note= or =todo=, or a plural, and means what
+it does to [[file:command-list.org][org list]]. Each argument after it is one of:
+
+- any part of a headline :: in upper or lower case, and the state counts as
+  part of the headline. Quote it if it has spaces, as each argument is looked
+  for by itself.
+- an org ID :: in full. The ID of a file stands for all entries in it that
+  have none of their own, so that of a daily note shows the whole day.
+- a handle :: what [[file:command-log.org][org log]] shows after =entry=. It counts entries from the top
+  of the file, so it changes if the file is rearranged.
+
+All entries that match any of them are shown, newest first. An argument that
+matches nothing is reported on standard error and makes the exit status 1.
+
+=--color=, =--no-pager= and =--refresh= are as for [[file:command-log.org][org log]].
+
+* Related
+
+- [[file:command-list.org][org list]] :: finding the entry to show.
+- [[file:command-visit.org][org visit]] :: opening the file in Emacs.
+- [[file:command-search.org][org search]] :: looking in the text and not only the headline.

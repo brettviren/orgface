@@ -3,7 +3,7 @@
 #+summary: The way in: two guides, a glossary, and the full map of these pages.
 #+audience: both
 #+status: current
-#+updated: 2026-12-23
+#+updated: 2026-12-25
 #+source: README.org
 #+source: docs/org
 
@@ -46,6 +46,8 @@ plain inventory.
 - [[file:note-topics.org][Note topics]] :: the org-roam node entries are filed under.
 - [[file:capture-templates.org][Capture templates]] :: choosing one, and where your text lands.
 - [[file:capture-safety.org][Capture safety]] :: why your text can never be expanded.
+- [[file:command-list.org][org list]] :: list recent commits, notes or todos.
+- [[file:command-show.org][org show]] :: show particular ones in full.
 - [[file:command-log.org][org log]] :: read entries back, newest first.
 - [[file:command-visit.org][org visit]] :: open a note in Emacs.
 - [[file:date-spellings.org][Date spellings]] :: what =--since= and =visit= accept.

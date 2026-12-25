@@ -25,6 +25,7 @@ org commit -m "Fixed the thing" -m "Took all day."
 org note -m "Fixed the thing" -m "Took all day."
 org log --today
 org log --since "2 weeks ago" --oneline
+org list todos
 org visit yesterday
 org daemon status
 #+end_src
@@ -242,12 +243,47 @@ your =org-roam-directory= and in the same form org-roam itself would use.
 the summary. Unlike =commit= the capture template is built by this tool, so
 =org-roam-dailies-capture-templates= and =-t= play no part.
 
-Notes live outside the dailies, so =org log= does not report them; read a
-topic with =org visit -T= instead. The entry is shaped like a daily entry
+Notes live outside the dailies, so =org log= does not report them; list
+them with =org list notes=, or open a topic with =org visit -T=. The entry is shaped like a daily entry
 all the same — heading, properties, timestamp, then the text — so nothing
 about it is peculiar to this tool.
 
+** org list
+
+List recent entries, newest first, a line each with date and headline:
+
+#+begin_src sh
+org list commits              # the daily notes
+org list notes                # the topic named by note.topic
+org list todos                # the file named by todo.file
+org list --long todos -n 5    # in full
+#+end_src
+
+The singular works too. The options are those of =org log= below, except
+=--oneline=. The date is blank for an entry outside the daily notes that has
+no timestamp, and =--since=, =--until= and =--today= leave such entries out.
+
+=--state= selects by TODO state, with =or=, =and=, =not= and parentheses, or
+=,=, =&= and =!=:
+
+#+begin_src sh
+org list todos --state TODO,NEXT
+org list todos --state "not (DONE or CANCELLED)"
+#+end_src
+
+** org show
+
+Show particular entries in full, each named by any part of its headline, its
+org ID, or the handle =org log= shows for it:
+
+#+begin_src sh
+org show todo "uv cache"
+org show commit 068075f1#2
+#+end_src
+
 ** org log
+
+The same as =org list --long commits=.
 
 Show recent daily entries, newest first, through your pager. Each top level
 heading in a daily note is one entry — the unit =org commit= creates —
@@ -267,6 +303,7 @@ Emacs is running.
 | =--parents=         | With =--path=, also directories above it         |
 | =--children=        | With =--path=, also directories below it         |
 | =--oneline=         | One compact line per entry                     |
+| =--state=           | Only entries in that TODO state                |
 | =--reverse=         | Oldest first                                   |
 | =--color=           | =auto= (default), =always=, =never=                |
 | =--no-pager=        | Write straight to stdout                       |

@@ -155,17 +155,21 @@ def _register() -> None:
         run,
         search,
         serve,
+        show,
         slurp,
         store,
         todo,
         visit,
     )
     from .commands import config as config_cmd
+    from .commands import list as list_cmd
 
     main.add_command(commit.commit)
     main.add_command(todo.todo)
     main.add_command(note.note)
+    main.add_command(list_cmd.list_)
     main.add_command(log.log)
+    main.add_command(show.show)
     main.add_command(daemon.daemon)
     main.add_command(config_cmd.config)
     main.add_command(visit.visit)

@@ -88,9 +88,20 @@ def announce_refresh(count: int) -> None:
         click.echo(f"indexing {count} new or changed org files...", err=True)
 
 
+def combined(*options: Callable) -> Callable[[Callable], Callable]:
+    """One decorator that adds OPTIONS, which `--help` shows in this order."""
+
+    def decorate(command: Callable) -> Callable:
+        for option in reversed(options):
+            command = option(command)
+        return command
+
+    return decorate
+
+
 def origin_options(user: str, host: str, path: str) -> Callable[[Callable], Callable]:
     """``--user``, ``--host`` and ``--path``, given the help text of each."""
-    options = [
+    return combined(
         click.option("--user", metavar="USER", shell_complete=complete_user, help=user),
         click.option("--host", metavar="HOST", shell_complete=complete_host, help=host),
         click.option(
@@ -99,14 +110,7 @@ def origin_options(user: str, host: str, path: str) -> Callable[[Callable], Call
             type=click.Path(file_okay=False, path_type=Path),
             help=path,
         ),
-    ]
-
-    def decorate(command: Callable) -> Callable:
-        for option in reversed(options):
-            command = option(command)
-        return command
-
-    return decorate
+    )
 
 
 #: Shared by the commands that record where an entry was written.

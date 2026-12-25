@@ -232,6 +232,148 @@ class TestLogOrigin:
         assert "need --path" in result.output
 
 
+class TestList:
+    """``list``, whose selectors are those of ``log`` and tested there."""
+
+    @pytest.fixture
+    def files(self, workspace, tmp_path, monkeypatch):
+        """A topic and a todo file, each with entries of two directories."""
+        topic, todo = tmp_path / "topic.org", tmp_path / "todo.org"
+        topic.write_text(
+            "#+title: Context Notes\nAbout this file.\n"
+            f"* Older note :orgface:\n{drawer_of('/a', 'h1', 'u1')}"
+            "[2026-08-01 Sat 10:00:01]\n\nIts text.\n"
+            f"* Newer note\n{drawer_of('/b', 'h2', 'u2')}[2026-08-02 Sun 10:00:02]\n",
+            encoding="utf-8",
+        )
+        todo.write_text(
+            f"* TODO Undated\nDEADLINE: <2027-01-01 Fri>\n{drawer_of('/a', 'h1', 'u1')}"
+            f"* DONE Dated\n{drawer_of('/b', 'h2', 'u2')}<2026-08-03 Mon 09:00>\n",
+            encoding="utf-8",
+        )
+        with workspace.open("a", encoding="utf-8") as config:
+            config.write(f'[todo]\nfile = "{todo}"\n')
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.topic",
+            lambda self, title: {
+                "file": str(topic) if title == "Context Notes" else None
+            },
+        )
+        return workspace
+
+    EXPECTED = {
+        "commit": "2026-07-30  Second thing\n2026-07-30  First thing\n",
+        "note": "2026-08-02  Newer note\n2026-08-01  Older note\n",
+        "todo": "2026-08-03  DONE Dated\n            TODO Undated\n",
+    }
+
+    @pytest.mark.parametrize("plural", ["", "s"])
+    @pytest.mark.parametrize("taxon", EXPECTED)
+    def test_a_line_each(self, runner, files, taxon, plural):
+        result = run(runner, files, "list", taxon + plural)
+        assert result.exit_code == 0, result.output
+        assert result.output == self.EXPECTED[taxon]
+
+    @pytest.mark.parametrize("taxon", ["note", "todo"])
+    @pytest.mark.parametrize(
+        "args", [("--user", "u2"), ("--host", "h2"), ("--path", "/b"), ("-n", "1")]
+    )
+    def test_selects(self, runner, files, taxon, args):
+        output = run(runner, files, "list", taxon, *args).output
+        assert output == self.EXPECTED[taxon].splitlines(keepends=True)[0]
+
+    @pytest.mark.parametrize("bound", ["--since", "--until"])
+    def test_a_bound_leaves_out_the_undated(self, runner, files, bound):
+        output = run(runner, files, "list", "todos", bound, "2026-08-03").output
+        assert output == "2026-08-03  DONE Dated\n"
+
+    @pytest.mark.parametrize("flag", ["-l", "--long"])
+    def test_long_shows_entries_in_full(self, runner, files, flag):
+        output = run(runner, files, "list", "notes", flag, "--user", "u1").output
+        assert "Date:   Sat Aug 1 10:00:01 2026\n" in output
+        assert "Path:   /a\n" in output and "    Its text." in output
+
+    @pytest.mark.parametrize(
+        "state,expected",
+        [
+            ("todo", ["TODO Undated"]),
+            ("DONE,TODO", ["DONE Dated", "TODO Undated"]),
+            ("not DONE", ["TODO Undated"]),
+        ],
+    )
+    def test_state(self, runner, files, state, expected):
+        output = run(runner, files, "list", "todos", "--state", state).output
+        assert [line[12:] for line in output.splitlines()] == expected
+
+    def test_a_bad_state_is_reported(self, runner, files):
+        result = run(runner, files, "list", "todos", "--state", "TODO or")
+        assert result.exit_code == 1 and "bad state expression" in result.output
+
+    def test_long_omits_a_date_that_is_not_known(self, runner, files):
+        output = run(runner, files, "list", "todos", "-l", "--user", "u1").output
+        assert "TODO Undated" in output and "Date:" not in output
+
+    @pytest.mark.parametrize("args", [(), ("--reverse",), ("-n", "1"), ("--color", "always")])
+    def test_log_is_long_commits(self, runner, files, args):
+        listed = run(runner, files, "list", "--long", "commits", *args)
+        logged = run(runner, files, "log", *args)
+        assert listed.exit_code == 0 and listed.output == logged.output
+
+    def test_no_arguments_shows_help(self, runner, workspace):
+        assert "Usage:" in run(runner, workspace, "list").output
+
+    def test_an_unknown_taxon_is_reported(self, runner, workspace):
+        result = run(runner, workspace, "list", "frogs")
+        assert result.exit_code == 2 and "frogs" in result.output
+
+    def test_a_missing_topic_is_reported(self, runner, files):
+        with files.open("a", encoding="utf-8") as config:
+            config.write('[note]\ntopic = "Absent"\n')
+        result = run(runner, files, "list", "notes")
+        assert result.exit_code == 1
+        assert "no org-roam note titled 'Absent'" in result.output
+
+    def test_a_missing_todo_file_is_reported(self, runner, files, tmp_path):
+        (tmp_path / "todo.org").unlink()
+        result = run(runner, files, "list", "todos")
+        assert result.exit_code == 1 and "no todo file" in result.output
+
+    @pytest.mark.parametrize(
+        "ident,found",
+        [
+            ("dated", ["DONE Dated", "TODO Undated"]),
+            ("DONE Dated", ["DONE Dated"]),
+            ("todo#0", ["TODO Undated"]),
+        ],
+    )
+    def test_show_is_like_long(self, runner, files, ident, found):
+        """By part of a headline, all of one, and the handle `log` shows."""
+        result = run(runner, files, "show", "todo", ident)
+        assert result.exit_code == 0, result.output
+        assert result.output.strip() in run(runner, files, "list", "-l", "todos").output
+        shown = [t for t in ("DONE Dated", "TODO Undated") if t in result.output]
+        assert shown == found
+
+    def test_show_by_id(self, runner, files, tmp_path):
+        with (tmp_path / "todo.org").open("a", encoding="utf-8") as todo:
+            todo.write("* TODO Third\n:PROPERTIES:\n:ID: abc-123\n:END:\n")
+        output = run(runner, files, "show", "todos", "abc-123").output
+        assert "TODO Third" in output and "Dated" not in output
+
+    def test_show_several_reports_what_is_missing(self, runner, files):
+        result = run(runner, files, "show", "note", "older", "frogs", "newer")
+        assert result.exit_code == 1
+        assert "no note matches 'frogs'" in result.output
+        assert result.output.index("Newer note") < result.output.index("Older note")
+
+    def test_show_nothing_for_a_blank(self, runner, files):
+        result = run(runner, files, "show", "todo", " ")
+        assert result.exit_code == 1 and "Dated" not in result.output
+
+    def test_show_needs_an_ident(self, runner, files):
+        assert run(runner, files, "show", "todo").exit_code == 2
+
+
 class TestCommitArguments:
     """Argument handling that stops before any daemon contact."""
 

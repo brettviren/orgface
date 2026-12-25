@@ -11,20 +11,27 @@ Each top level heading in a daily note is one entry -- the unit an
 ``org commit`` creates -- which makes it the natural analogue of a commit.
 Any content ahead of the first heading becomes a preamble entry so nothing
 in a hand-edited file is silently dropped.
+
+The files ``org note`` and ``org todo`` write hold entries of the same shape,
+so they are read here too.  Only their names differ: they give no date.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from itertools import islice
 from pathlib import Path, PurePath
+
+from .states import Matcher
 
 # Daily note file names, per the stock "%<%Y-%m-%d>.org" target.
 DAILY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.org$")
 
 _PROPERTY_DRAWER_START = re.compile(r"^\s*:PROPERTIES:\s*$", re.IGNORECASE)
+_LOGBOOK_START = re.compile(r"^\s*:LOGBOOK:\s*$", re.IGNORECASE)
 _PROPERTY_DRAWER_END = re.compile(r"^\s*:END:\s*$", re.IGNORECASE)
 _PROPERTY_RE = re.compile(r"^\s*:([^:]+):\s*(.*?)\s*$")
 _KEYWORD_RE = re.compile(r"^\s*#\+(\w[\w-]*):\s*(.*?)\s*$")
@@ -36,7 +43,7 @@ _TODO_RE = re.compile(r"^([A-Z][A-Z0-9_-]{1,})\s+(.*)$")
 # Active <...> and inactive [...] org timestamps.
 _TIMESTAMP = (
     r"[<\[](\d{4})-(\d{2})-(\d{2})(?:\s+[^\s\]>]+)?"
-    r"(?:\s+(\d{1,2}):(\d{2}))?[^\]>]*[>\]]"
+    r"(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?[^\]>]*[>\]]"
 )
 _TIMESTAMP_RE = re.compile(_TIMESTAMP)
 
@@ -52,9 +59,12 @@ class DailiesError(Exception):
 
 @dataclass(frozen=True)
 class Entry:
-    """One heading in a daily note."""
+    """One heading in a daily note, or in another file of entries.
 
-    day: date
+    DAY is what the name of the file says, so None outside the dailies.
+    """
+
+    day: date | None
     path: Path
     index: int
     heading: str
@@ -70,10 +80,37 @@ class Entry:
 
     @property
     def when(self) -> datetime:
-        """Best known time for ordering and filtering."""
+        """Best known time for ordering and filtering.
+
+        An entry that is not :attr:`dated` sorts as older than any that is.
+        """
         if self.timestamp is not None:
             return self.timestamp
+        if self.day is None:
+            return datetime.min
         return datetime(self.day.year, self.day.month, self.day.day)
+
+    @property
+    def dated(self) -> bool:
+        """Whether there is any telling when this was written."""
+        return self.timestamp is not None or self.day is not None
+
+    @property
+    def headline(self) -> str:
+        """The title, after the TODO keyword if there is one."""
+        heading = self.heading or "(untitled)"
+        return f"{self.todo} {heading}" if self.todo else heading
+
+    def answers_to(self, ident: str) -> bool:
+        """Whether IDENT is the org ID or handle of this, or in its headline.
+
+        The ID may be that of the file, which all entries without one of
+        their own answer to.  Case does not matter in a headline.
+        """
+        if ident in (self.node_id, self.ident, self.short_ident()):
+            return True
+        text = ident.strip().casefold()
+        return bool(text) and text in self.headline.casefold()
 
     @property
     def ident(self) -> str:
@@ -124,9 +161,9 @@ class Origin:
 
 @dataclass
 class DailyNote:
-    """A parsed daily note file."""
+    """A parsed daily note, or other file of entries, which has no day."""
 
-    day: date
+    day: date | None
     path: Path
     node_id: str | None = None
     title: str | None = None
@@ -151,11 +188,11 @@ def daily_files(directory: Path) -> list[tuple[date, Path]]:
     return found
 
 
-def _parse_timestamp(text: str, fallback: date) -> datetime | None:
+def _parse_timestamp(text: str) -> datetime | None:
     match = _TIMESTAMP_RE.search(text)
     if not match:
         return None
-    year, month, day, hour, minute = match.groups()
+    year, month, day, hour, minute, second = match.groups()
     try:
         return datetime(
             int(year),
@@ -163,6 +200,7 @@ def _parse_timestamp(text: str, fallback: date) -> datetime | None:
             int(day),
             int(hour) if hour else 0,
             int(minute) if minute else 0,
+            int(second) if second else 0,
         )
     except ValueError:
         return None
@@ -201,6 +239,15 @@ def _strip_drawer(lines: list[str]) -> tuple[dict[str, str], list[str]]:
     return properties, lines
 
 
+def _split_logbook(lines: list[str]) -> tuple[list[str], list[str]]:
+    """Split a leading :LOGBOOK: drawer, where org notes state changes, off LINES."""
+    if lines and _LOGBOOK_START.match(lines[0]):
+        for end, line in enumerate(lines):
+            if _PROPERTY_DRAWER_END.match(line):
+                return lines[: end + 1], lines[end + 1 :]
+    return [], lines
+
+
 def parse_note(path: Path, day: date | None = None) -> DailyNote:
     """Parse one daily note into its entries."""
     if day is None:
@@ -208,7 +255,10 @@ def parse_note(path: Path, day: date | None = None) -> DailyNote:
         if not match:
             raise DailiesError(f"{path.name}: not a daily note file name")
         day = date(int(match[1]), int(match[2]), int(match[3]))
+    return _parse_file(path, day)
 
+
+def _parse_file(path: Path, day: date | None) -> DailyNote:
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
 
@@ -238,7 +288,7 @@ def parse_note(path: Path, day: date | None = None) -> DailyNote:
                 index=counter,
                 heading=note.title or path.stem,
                 body=body,
-                timestamp=_parse_timestamp(body, day),
+                timestamp=_parse_timestamp(body),
                 node_id=note.node_id,
                 level=0,
             )
@@ -278,7 +328,7 @@ def _promote_timestamp_line(lines: list[str]) -> tuple[datetime | None, list[str
     while index < len(lines) and not lines[index].strip():
         index += 1
     if index < len(lines) and _TIMESTAMP_LINE_RE.match(lines[index]):
-        stamp = _parse_timestamp(lines[index], date.today())
+        stamp = _parse_timestamp(lines[index])
         if stamp is not None:
             return stamp, lines[index + 1 :]
     return None, lines
@@ -292,11 +342,13 @@ def _make_entry(
     count = 1 if body_lines and _PLANNING_RE.match(body_lines[0]) else 0
     planning, body_lines = body_lines[:count], body_lines[count:]
     drawer, remaining = _strip_drawer(body_lines)
+    logbook, remaining = _split_logbook(remaining)
     timestamp, remaining = _promote_timestamp_line(remaining)
-    remaining = planning + remaining
-    body = "\n".join(remaining).strip("\n")
     if timestamp is None:
-        timestamp = _parse_timestamp("\n".join(remaining), note.day)
+        # Not from the planning line or logbook: when it is due, or was done,
+        # is not when it was written.
+        timestamp = _parse_timestamp("\n".join(remaining))
+    body = "\n".join(planning + logbook + remaining).strip("\n")
     return Entry(
         day=note.day,
         path=note.path,
@@ -314,31 +366,67 @@ def _make_entry(
     )
 
 
-def iter_entries(
-    directory: Path,
-    since: datetime | None = None,
-    until: datetime | None = None,
-    origin: Origin | None = None,
-) -> Iterator[Entry]:
-    """Yield entries within the bounds and of ORIGIN, newest first."""
-    files = daily_files(directory)
+@dataclass(frozen=True)
+class Selection:
+    """Which entries are wanted: written when, by whom and where, in what state."""
 
-    # Filter whole files by day before reading them.
-    for day, path in reversed(files):
-        if since is not None and day < since.date():
-            continue
-        if until is not None and day > until.date():
-            continue
-        note = parse_note(path, day)
-        for entry in sorted(note.entries, key=lambda e: (e.when, e.index), reverse=True):
-            when = entry.when
-            if since is not None and when < since:
-                continue
-            if until is not None and when > until:
-                continue
-            if origin is not None and not origin.matches(entry):
-                continue
-            yield entry
+    since: datetime | None = None
+    until: datetime | None = None
+    origin: Origin = Origin()
+    state: Matcher | None = None
+
+    def matches(self, entry: Entry) -> bool:
+        """Whether ENTRY is wanted; an undated one is not if a time is asked for."""
+        if self.since is not None and entry.when < self.since:
+            return False
+        if self.until is not None and (not entry.dated or entry.when > self.until):
+            return False
+        if self.state is not None and not self.state(entry.todo):
+            return False
+        return self.origin.matches(entry)
+
+    def may_hold(self, day: date) -> bool:
+        """Whether a daily note for DAY is worth reading."""
+        if self.since is not None and day < self.since.date():
+            return False
+        return self.until is None or day <= self.until.date()
+
+
+def _newest_first(entries: Iterable[Entry]) -> list[Entry]:
+    return sorted(entries, key=lambda e: (e.when, e.index), reverse=True)
+
+
+def iter_entries(
+    directory: Path, selection: Selection = Selection()
+) -> Iterator[Entry]:
+    """Yield the entries of SELECTION from the daily notes, newest first."""
+    for day, path in reversed(daily_files(directory)):
+        # Filter whole files by day before reading them.
+        if selection.may_hold(day):
+            entries = _newest_first(parse_note(path, day).entries)
+            yield from filter(selection.matches, entries)
+
+
+def iter_file_entries(
+    path: Path, selection: Selection = Selection()
+) -> Iterator[Entry]:
+    """Yield the entries of SELECTION from one file, newest first.
+
+    The file is one that entries are captured into and not a daily note, so
+    what comes ahead of the first heading describes it and is no entry.
+    """
+    entries = (entry for entry in _parse_file(path, None).entries if entry.level)
+    yield from filter(selection.matches, _newest_first(entries))
+
+
+def take(
+    entries: Iterable[Entry], limit: int | None = None, reverse: bool = False
+) -> list[Entry]:
+    """The LIMIT first of ENTRIES, which come newest first; REVERSE flips them."""
+    taken = list(islice(entries, limit))
+    if reverse:
+        taken.reverse()
+    return taken
 
 
 def collect(
@@ -349,17 +437,9 @@ def collect(
     reverse: bool = False,
     origin: Origin | None = None,
 ) -> list[Entry]:
-    """Gather entries newest first, honouring bounds, origin and a count limit."""
-    entries: list[Entry] = []
-    for entry in iter_entries(directory, since=since, until=until, origin=origin):
-        entries.append(entry)
-        if limit is not None and not reverse and len(entries) >= limit:
-            break
-    if limit is not None and reverse:
-        entries = entries[:limit]
-    if reverse:
-        entries.reverse()
-    return entries
+    """Gather daily entries, honouring bounds, origin and a count limit."""
+    selection = Selection(since=since, until=until, origin=origin or Origin())
+    return take(iter_entries(directory, selection), limit, reverse)
 
 
 def daily_path(directory: Path, day: date) -> Path:
