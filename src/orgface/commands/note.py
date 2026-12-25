@@ -15,6 +15,7 @@ from .. import ui
 from ..cli import Context, pass_context
 from ..completers import complete_topic
 from ..emacs import DaemonError, Emacs
+from . import record_options, recorded
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -46,6 +47,7 @@ from ..emacs import DaemonError, Emacs
     help="Open an interactive capture in a new GUI frame rather than the tty.",
 )
 @click.option("-q", "--quiet", is_flag=True, help="Suppress the success summary.")
+@record_options
 @pass_context
 def note(
     ctx: Context,
@@ -54,6 +56,9 @@ def note(
     dry_run: bool,
     gui: bool,
     quiet: bool,
+    user: str | None,
+    host: str | None,
+    path: Path | None,
 ) -> None:
     """Record an entry, with the context it was written in, in an org-roam topic.
 
@@ -65,7 +70,8 @@ def note(
         org note -m "Fixed the thing" -m "Took all day."
 
     A headline tag records where that was: "home" in your home directory,
-    and the name of the enclosing git working tree, if any.
+    and the name of the enclosing git working tree, if any. --user, --host
+    and --path override what is recorded, and the tags are those of --path.
 
     Entries go to the topic named by note.topic ("Context Notes" unless
     configured otherwise) rather than to a daily note. Unlike `commit` the
@@ -73,7 +79,7 @@ def note(
     apply.
     """
     topic = topic or ctx.config.note_topic
-    context = runctx.gather()
+    context = recorded(user, host, path)
     emacs = Emacs(ctx.config)
 
     try:

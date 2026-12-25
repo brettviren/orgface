@@ -13,11 +13,14 @@ everyone remembering to copy the same block.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
+from pathlib import Path
 
 import click
 
-from ..completers import complete_identity
+from ..completers import complete_host, complete_identity, complete_user
+from ..context import RunContext, claimed
 
 #: Every command takes ``-h`` as well as ``--help``.
 HELP = {"help_option_names": ["-h", "--help"]}
@@ -83,6 +86,45 @@ def announce_refresh(count: int) -> None:
     """Say that COUNT files are being read, if that will take a while."""
     if count >= WORTH_SAYING:
         click.echo(f"indexing {count} new or changed org files...", err=True)
+
+
+def origin_options(user: str, host: str, path: str) -> Callable[[Callable], Callable]:
+    """``--user``, ``--host`` and ``--path``, given the help text of each."""
+    options = [
+        click.option("--user", metavar="USER", shell_complete=complete_user, help=user),
+        click.option("--host", metavar="HOST", shell_complete=complete_host, help=host),
+        click.option(
+            "--path",
+            metavar="PATH",
+            type=click.Path(file_okay=False, path_type=Path),
+            help=path,
+        ),
+    ]
+
+    def decorate(command: Callable) -> Callable:
+        for option in reversed(options):
+            command = option(command)
+        return command
+
+    return decorate
+
+
+#: Shared by the commands that record where an entry was written.
+record_options = origin_options(
+    user="Record USER as who wrote the entry, instead of the current user.",
+    host="Record HOST as where it was written, instead of this host.",
+    path="Record PATH as the directory it was written in, instead of the current one.",
+)
+
+
+def recorded(user: str | None, host: str | None, path: Path | None) -> RunContext:
+    """The context to record, given the values of :data:`record_options`."""
+    try:
+        return claimed(user=user, host=host, path=path)
+    except OSError as exc:
+        raise click.ClickException(
+            f"cannot tell the current directory, give --path: {exc}"
+        ) from exc
 
 
 #: Shared by every command that writes styled output.

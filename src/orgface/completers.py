@@ -261,13 +261,30 @@ def complete_property(ctx, incomplete):
             key, key, MANY,
         )
         return [(f"{found}=", None) for (found,) in rows]
+    return [(f"{key}={found}", None) for found in _values(config, key, value)]
+
+
+def _values(config: Config, key: str, start: str) -> list[str]:
+    """Values in the store of the property KEY that begin with START."""
     rows = _query(
         config,
         f"SELECT DISTINCT value FROM properties WHERE key = ? AND value != '' AND {_STARTS.format('value')}"
         " ORDER BY value LIMIT ?",
-        key, value, value, MANY,
+        key, start, start, MANY,
     )
-    return [(f"{key}={found}", None) for (found,) in rows]
+    return [value for (value,) in rows]
+
+
+@completer
+def complete_user(ctx, incomplete):
+    """Users that entries in the store were written by."""
+    return [(user, None) for user in _values(configuration(ctx), "USER", incomplete)]
+
+
+@completer
+def complete_host(ctx, incomplete):
+    """Hosts that entries in the store were written on."""
+    return [(host, None) for host in _values(configuration(ctx), "HOST", incomplete)]
 
 
 @completer

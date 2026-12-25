@@ -3,7 +3,7 @@
 #+summary: Record a TODO in a single file that org-agenda can check quickly.
 #+audience: user
 #+status: current
-#+updated: 2026-12-23
+#+updated: 2026-12-25
 #+source: src/orgface/commands/todo.py
 #+source: src/orgface/commands/commit.py
 
@@ -43,6 +43,10 @@ They are those of [[file:command-commit.org][org commit]], with two differences:
   the entry still goes to the todo file.
 - no =-m= :: opens an interactive capture already marked =TODO=, and =--date=
   and =--tag= may be given with it.
+
+The user, host and directory are recorded as [[file:command-commit.org][org commit]] records them, and
+=--user=, =--host= and =--path= override them. [[file:command-log.org][org log]] reads only the daily
+notes, so look for them with [[file:command-search.org][org search]] =-p= instead.
 
 * Related
 

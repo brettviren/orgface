@@ -209,3 +209,19 @@ class TestCollect:
 
     def test_empty_range(self, dailies):
         assert collect(dailies, since=datetime(2027, 1, 1)) == []
+
+
+class TestPlanning:
+    """An entry whose drawer comes after a planning line, where org wants it."""
+
+    def test_the_drawer_is_read_and_the_capture_time_is_the_date(self, tmp_path):
+        path = tmp_path / "2026-07-31.org"
+        path.write_text(
+            "* TODO Ship it\nDEADLINE: <2026-12-04 Fri>\n"
+            ":PROPERTIES:\n:USER: someone\n:END:\n<2026-07-31 Fri 06:17>\nSoon.\n",
+            encoding="utf-8",
+        )
+        (entry,) = parse_note(path).entries
+        assert entry.user == "someone"
+        assert entry.timestamp == datetime(2026, 7, 31, 6, 17)
+        assert entry.body == "DEADLINE: <2026-12-04 Fri>\nSoon."

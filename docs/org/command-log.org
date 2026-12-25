@@ -3,7 +3,7 @@
 #+summary: Show recent daily entries, newest first, through your pager.
 #+audience: user
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-25
 #+source: src/orgface/commands/log.py
 #+source: src/orgface/dailies.py
 
@@ -18,6 +18,7 @@ is running.
 org log --today
 org log --since "2 weeks ago" --oneline
 org log -n 5 --reverse
+org log --path . --children
 #+end_src
 
 * Options
@@ -28,6 +29,10 @@ org log -n 5 --reverse
 | =--since=, =--after= | At or after a date |
 | =--until=, =--before= | At or before a date |
 | =-n=, =--max-count= | Limit to the N most recent entries |
+| =--user=, =--host= | Only entries by that user, on that host |
+| =--path= | Only entries written in that directory |
+| =--parents= | With =--path=, also directories above it |
+| =--children= | With =--path=, also directories below it |
 | =--oneline= | One compact line per entry |
 | =--reverse= | Oldest first |
 | =--color= | =auto= (default), =always=, =never= |
@@ -40,6 +45,21 @@ question about which was meant, so it is reported rather than resolved.
 An upper bound named as a bare day covers that whole day, so
 =--until 2026-07-30= includes everything written on the 30th. Date
 spellings are their own subject: see [[file:date-spellings.org][Date spellings]].
+
+* Who and where
+
+[[file:command-commit.org][org commit]] records the user, host and directory of an entry, and they are
+shown under its date. =--user=, =--host= and =--path= select by them. An
+entry must match all that are given, and one that does not record them, such
+as one typed in by hand, matches none. The limit of =-n= counts matches.
+
+=--parents= and =--children= widen =--path= to every directory above it, up
+to the root, and every directory below it. They may be combined, and are an
+error without =--path=.
+
+=PATH= may be relative. If it goes through a symlink, entries are matched
+under both the path as given and what it resolves to, as another host may
+have recorded either.
 
 * What it does not show
 

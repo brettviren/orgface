@@ -17,6 +17,7 @@ from .. import ui
 from ..cli import Context, pass_context
 from ..completers import complete_tags, complete_template
 from ..emacs import DaemonError, Emacs
+from . import record_options, recorded
 
 
 def capture_options(default: str) -> Callable[[Callable], Callable]:
@@ -80,6 +81,7 @@ def capture_options(default: str) -> Callable[[Callable], Callable]:
     ]
 
     def decorate(command: Callable) -> Callable:
+        command = record_options(command)
         for option in reversed(options):
             command = option(command)
         return command
@@ -101,6 +103,9 @@ def commit(ctx: Context, **options: Any) -> None:
     A TODO with a deadline, tagged, in the first template:
 
         org commit -t todo --date "next friday" --tag work,urgent -m "Ship it"
+
+    The user, host and current directory are recorded as properties of the
+    entry; `log` shows them and can select by them.
     """
     capture(ctx, **options)
 
@@ -116,9 +121,18 @@ def capture(
     dry_run: bool,
     gui: bool,
     quiet: bool,
+    user: str | None,
+    host: str | None,
+    path: Path | None,
     file: Path | None = None,
 ) -> None:
-    """Carry out :func:`capture_options`, into FILE or else today's note."""
+    """Carry out :func:`capture_options`, into FILE or else today's note.
+
+    A template that cannot take the user, host and path is an error if any
+    of them was given, and otherwise goes without.
+    """
+    properties = recorded(user, host, path).properties()
+    insist = any(value is not None for value in (user, host, path))
     emacs = Emacs(ctx.config)
 
     try:
@@ -141,7 +155,9 @@ def capture(
                     text = tmpl.decorate(
                         template, todo=todo, when=when, tags=tags
                     ).effective_body()
-                emacs.capture_file_interactive(file, template.key, text, gui=gui)
+                emacs.capture_file_interactive(
+                    file, template.key, text, properties, gui=gui
+                )
                 return
             if when or tags:
                 raise click.UsageError("--date and --tag need at least one -m")
@@ -151,7 +167,7 @@ def capture(
                 if chosen is tmpl.TODO:
                     raise click.UsageError("the todo template needs at least one -m")
                 keys = chosen.key
-            emacs.capture_interactive(keys, gui=gui)
+            emacs.capture_interactive(keys, properties, gui=gui)
             return
 
         template, todo = tmpl.resolve(_templates(emacs), template_spec)
@@ -160,8 +176,18 @@ def capture(
         title = messages[0].strip()
         if not title:
             raise click.ClickException("the first -m must not be empty")
+        try:
+            decorated = tmpl.decorate(
+                template, todo=todo, when=when, tags=tags, properties=properties,
+                roam=file is None,
+            )  # fmt: skip
+        except tmpl.TemplateError as exc:
+            if insist:
+                raise
+            decorated = tmpl.decorate(template, todo=todo, when=when, tags=tags)
+            click.echo(f"warning: user, host and path not recorded: {exc}", err=True)
         filled = tmpl.fill(
-            tmpl.decorate(template, todo=todo, when=when, tags=tags),
+            decorated,
             title,
             tmpl.join_body(messages[1:]),
             roam=file is None,

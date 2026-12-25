@@ -6,15 +6,17 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from pathlib import Path
 
 import click
 
+from .. import context as runctx
 from .. import dailies, dates, ui
 from ..cli import Context, pass_context
 from ..completers import complete_day
 from ..emacs import DaemonError, Emacs
 from ..locations import LocationError, resolve
-from . import colour_option
+from . import colour_option, origin_options
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -42,6 +44,21 @@ from . import colour_option
     metavar="N",
     help="Limit output to the N most recent entries.",
 )
+@origin_options(
+    user="Only entries written by USER.",
+    host="Only entries written on HOST.",
+    path="Only entries written in the directory PATH.",
+)
+@click.option(
+    "--parents",
+    is_flag=True,
+    help="With --path, also entries written in any directory above it.",
+)
+@click.option(
+    "--children",
+    is_flag=True,
+    help="With --path, also entries written in any directory below it.",
+)
 @click.option("--oneline", is_flag=True, help="One compact line per entry.")
 @click.option("--reverse", is_flag=True, help="Show oldest entries first.")
 @colour_option
@@ -58,6 +75,11 @@ def log(
     since: str | None,
     until: str | None,
     max_count: int | None,
+    user: str | None,
+    host: str | None,
+    path: Path | None,
+    parents: bool,
+    children: bool,
     oneline: bool,
     reverse: bool,
     colour: str,
@@ -69,9 +91,24 @@ def log(
     Each top level heading in a daily note is one entry, newest first.
     Daily notes are read directly from disk, so this works whether or not
     the Emacs daemon happens to be running.
+
+    An entry made by `commit` shows the user, host and directory it was
+    written by and in. With --user, --host or --path only the entries that
+    match all of those given are shown:
+
+        org log --path . --children
     """
     if today and (since or until):
         raise click.UsageError("--today cannot be combined with --since/--until")
+    if (parents or children) and path is None:
+        raise click.UsageError("--parents and --children need --path")
+    origin = dailies.Origin(
+        user=user,
+        host=host,
+        paths=runctx.spellings(path) if path is not None else (),
+        parents=parents,
+        children=children,
+    )
 
     now = datetime.now()
     try:
@@ -91,6 +128,7 @@ def log(
             until=end,
             limit=max_count,
             reverse=reverse,
+            origin=origin,
         )
     except (LocationError, DaemonError, dailies.DailiesError) as exc:
         raise click.ClickException(str(exc)) from exc

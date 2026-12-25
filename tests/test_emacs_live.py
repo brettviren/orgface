@@ -20,14 +20,17 @@ import shutil
 import socket
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from orgface import context, elisp
 from orgface.config import Config
+from orgface.dailies import collect
+from orgface.dates import Moment
 from orgface.emacs import DaemonError, Emacs
-from orgface.templates import Template, fill
+from orgface.templates import Template, decorate, fill
 
 pytestmark = pytest.mark.emacs
 
@@ -218,6 +221,93 @@ class TestCommit:
         note = _only_note(daily)
         assert "* Just a title" in note
         assert "And a body." in note
+
+
+class TestCommitContext:
+    """The user, host and directory on an entry, as org itself reads them."""
+
+    PROPERTIES = (("DIRECTORY", "/100%t of it"), ("HOST", "somehost"), ("USER", "someone"))
+
+    def _check(self, emacs, directory, title):
+        (path,) = directory.glob("*.org")
+        for name, value in self.PROPERTIES:
+            form = (
+                f"(with-current-buffer (find-file-noselect {elisp.quote_string(str(path))})"
+                " (goto-char (point-min))"
+                f" (re-search-forward {elisp.quote_string(title)})"
+                f" (org-entry-get (point) {elisp.quote_string(name)}))"
+            )
+            assert emacs.eval(form).strip() == elisp.quote_string(value)
+
+    def test_from_the_command_line(self, workspace):
+        emacs, daily = workspace
+        template = decorate(
+            Template("d", "default", "entry", TEMPLATE_BODY),
+            todo=True, when=Moment(datetime(2026, 12, 4), False), properties=self.PROPERTIES,
+        )  # fmt: skip
+        emacs.commit("d", fill(template, "Ship it", "Soon.").text)
+        self._check(emacs, daily, "Ship it")
+        (entry,) = collect(daily)
+        assert (entry.user, entry.host) == ("someone", "somehost")
+        assert entry.timestamp.date() == datetime.now().date()
+
+    def test_interactively(self, workspace):
+        """Set in the capture buffer, with point left where one types."""
+        emacs, daily = workspace
+        emacs.commit("d", fill(Template("d", "", "entry", TEMPLATE_BODY), "Old", "").text)
+        call = elisp.call(
+            "orgface-capture-interactive", "p",
+            *(text for pair in self.PROPERTIES for text in pair),
+        )  # fmt: skip
+        emacs.eval(
+            f'(progn {call} (insert "Typed title") (end-of-buffer)'
+            ' (insert "Typed body\n") (org-capture-finalize))'
+        )
+        self._check(emacs, daily, "Typed title")
+        typed, old = sorted(collect(daily), key=lambda e: e.heading, reverse=True)
+        assert (typed.heading, typed.body) == ("Typed title", "Typed body")
+        assert (old.heading, old.user) == ("Old", None)
+
+    def test_interactively_below_the_headline(self, workspace):
+        emacs, daily = workspace
+        call = elisp.call(
+            "orgface-capture-interactive", "b",
+            *(text for pair in self.PROPERTIES for text in pair),
+        )  # fmt: skip
+        emacs.eval(
+            '(push (append (list "b" "below" (quote entry) "* Fixed\n%?")'
+            " (nthcdr 4 (car org-roam-dailies-capture-templates)))"
+            " org-roam-dailies-capture-templates)"
+        )
+        emacs.eval(f'(progn {call} (insert "Typed body") (org-capture-finalize))')
+        self._check(emacs, daily, "Fixed")
+        (entry,) = collect(daily)
+        assert entry.body == "Typed body"
+
+    def test_on_a_todo(self, workspace, tmp_path):
+        emacs, _ = workspace
+        template = decorate(
+            Template("d", "default", "entry", TEMPLATE_BODY),
+            todo=True, when=Moment(datetime(2026, 12, 4), False),
+            properties=self.PROPERTIES, roam=False,
+        )  # fmt: skip
+        text = fill(template, "Ship it", "Soon.", roam=False).text
+        emacs.capture_file(tmp_path / "todo" / "todo.org", "d", text)
+        self._check(emacs, tmp_path / "todo", "Ship it")
+
+    def test_on_a_todo_interactively(self, workspace, tmp_path):
+        emacs, _ = workspace
+        path = tmp_path / "todo" / "todo.org"
+        call = elisp.call(
+            "orgface-capture-file-interactive", str(path), "d",
+            "* TODO Fixed\nDEADLINE: <2026-12-04 Fri>\n%?",
+            *(text for pair in self.PROPERTIES for text in pair),
+        )  # fmt: skip
+        emacs.eval(f'(progn {call} (insert "Typed body") (org-capture-finalize))')
+        self._check(emacs, path.parent, "Fixed")
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert lines[:3] == ["* TODO Fixed", "DEADLINE: <2026-12-04 Fri>", ":PROPERTIES:"]
+        assert lines[-2:] == [":END:", "Typed body"]
 
 
 class TestCaptureFile:

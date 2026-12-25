@@ -13,7 +13,7 @@
 (require 'org-capture)
 (require 'seq)
 
-(defconst orgface-version "4"
+(defconst orgface-version "6"
   "Protocol version, probed by the CLI to detect a bootstrapped daemon.
 
 Bumped, along with BOOTSTRAP_VERSION in emacs.py, when functions are added:
@@ -184,10 +184,39 @@ BODY is a fully expanded capture template string."
      (list :file (or (orgface--stored-file org-capture-last-stored-marker)
                      :null)))))
 
-(defun orgface-capture-interactive (keys)
-  "Run an interactive dailies capture with template KEYS."
-  (orgface--require-dailies)
+(defun orgface--set-properties (properties)
+  "Set PROPERTIES, alternating names and values, on the entry being captured.
+
+Called in the capture buffer, which is narrowed to what the template
+inserted.  A template without a headline has nowhere to put them."
+  ;; Point must stay where the template left it: after the drawer if that
+  ;; is inserted right there, but not when point is on the headline.
+  (let ((here (copy-marker (point) (not (org-at-heading-p)))))
+    (goto-char (point-min))
+    (if (not (re-search-forward org-outline-regexp-bol nil t))
+        (message "No headline to record the user, host and path on")
+      (beginning-of-line)
+      (while properties
+        (org-entry-put (point) (pop properties) (pop properties))))
+    (goto-char here)
+    (set-marker here nil)))
+
+(defun orgface--capture-with-properties (properties thunk)
+  "Call THUNK, which starts a capture, in a frame that goes away after it.
+PROPERTIES, alternating names and values, are set on the new entry."
   (orgface--with-capture-frame
+   (lambda ()
+     (let ((org-capture-mode-hook
+            (cons (lambda () (orgface--set-properties properties))
+                  org-capture-mode-hook)))
+       (funcall thunk)))))
+
+(defun orgface-capture-interactive (keys &rest properties)
+  "Run an interactive dailies capture with template KEYS.
+PROPERTIES, alternating names and values, are set on the new entry."
+  (orgface--require-dailies)
+  (orgface--capture-with-properties
+   properties
    (lambda ()
      (if (and keys (not (equal keys "")))
          (org-roam-dailies-capture-today nil keys)
@@ -265,10 +294,12 @@ error: the usual question about the lock could not be answered."
       (orgface--capture-file path keys body t))
     (orgface--payload (list :file path))))
 
-(defun orgface-capture-file-interactive (path keys body)
+(defun orgface-capture-file-interactive (path keys body &rest properties)
   "Run an interactive capture into the org file PATH with template KEYS.
-An empty BODY leaves the template's own text."
-  (orgface--with-capture-frame
+An empty BODY leaves the template's own text.  PROPERTIES, alternating
+names and values, are set on the new entry."
+  (orgface--capture-with-properties
+   properties
    (lambda ()
      (orgface--capture-file (expand-file-name path) keys body nil)))
   nil)

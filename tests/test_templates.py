@@ -379,3 +379,32 @@ class TestDecorate:
         template = Template("z", "empty", "entry", None, body_kind="nil")
         got = fill(decorate(template, tags=["w"]), "Title", "Body")
         assert got.text == "* Title :w:\n%?Body\n  %a"
+
+    def test_properties_follow_the_headline(self):
+        got = decorate(DAILY, properties=[("HOST", "h")]).body
+        assert got == "* %^{Title}\n:PROPERTIES:\n:HOST: h\n:END:\n%T\n%?"
+
+    def test_properties_follow_planning_and_join_a_drawer(self):
+        template = Template(
+            "x", "x", "entry",
+            "* %^{Title}\nSCHEDULED: %t\n:PROPERTIES:\n:Host: old\n:KIND: memo\n:END:\n%?",
+        )  # fmt: skip
+        got = decorate(template, todo=True, when=FRIDAY, properties=[("HOST", "h")])
+        assert got.body == (
+            "* TODO %^{Title}\nDEADLINE: <2026-12-04 Fri> SCHEDULED: %t\n"
+            ":PROPERTIES:\n:KIND: memo\n:HOST: h\n:END:\n%?"
+        )
+
+    def test_a_reference_date_does_not_part_a_headline_from_its_drawer(self):
+        template = Template("x", "x", "entry", "* %^{Title}\n:PROPERTIES:\n:A: b\n:END:\n%?")
+        got = decorate(template, when=FRIDAY).body
+        assert got == "* %^{Title}\n:PROPERTIES:\n:A: b\n:END:\n[2026-12-04 Fri]\n%?"
+
+    def test_property_values_are_literal(self):
+        got = decorate(DAILY, properties=[("DIRECTORY", "/100%t")]).body
+        assert f":DIRECTORY: {escape('/100%t')}\n" in got
+
+    @pytest.mark.parametrize("value", ["a\nb", "${title}"])
+    def test_property_values_that_cannot_be_literal_are_refused(self, value):
+        with pytest.raises(TemplateError):
+            decorate(DAILY, properties=[("USER", value)])

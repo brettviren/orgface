@@ -78,6 +78,8 @@ def format_entry(entry: Entry, colour: bool = False) -> str:
     lines.append(f"Date:   {format_datetime(entry)}")
     if entry.tags:
         lines.append("Tags:   " + format_tags(entry.tags))
+    origin = {"User:": entry.user, "Host:": entry.host, "Path:": entry.directory}
+    lines += [f"{label:<8}{value}" for label, value in origin.items() if value]
     lines.append("")
 
     heading = entry.heading or "(untitled)"

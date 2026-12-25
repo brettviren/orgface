@@ -310,3 +310,17 @@ def test_two_stores_each_keep_up_alone(org, tmp_path) -> None:
         refresh(store, [org])
         assert finds(store, "beta") == ["deep.org"]
         store.backend.close()
+
+
+def test_the_context_of_a_commit_is_indexed(store, tmp_path) -> None:
+    from orgface.templates import Template, decorate, fill
+
+    template = Template("d", "", "entry", "* %^{Title}\n%?")
+    properties = [("DIRECTORY", "/a/b"), ("HOST", "h"), ("USER", "u")]
+    text = fill(decorate(template, properties=properties), "gamma", "delta").text
+    write(tmp_path / "daily" / "2026-07-31.org", text.replace("%?", ""))
+    refresh(store, [tmp_path / "daily"])
+    for key, value in properties:
+        found = store.search(SearchQuery(text="delta", property_filters={key: value}))
+        assert len(found) == 1, key
+        assert store.backend.refs_with_property(key, value)

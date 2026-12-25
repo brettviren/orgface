@@ -3,7 +3,7 @@
 #+summary: The org-roam file for one date, and the entries inside it.
 #+audience: user
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-25
 #+source: src/orgface/dailies.py
 #+source: src/orgface/locations.py
 
@@ -31,10 +31,17 @@ never consults Emacs at all.
 
 #+begin_src org
 ,* Fixed the thing
+:PROPERTIES:
+:DIRECTORY: /home/you/dev/orgface
+:HOST: yourhost
+:USER: you
+:END:
 [2026-08-04 Tue 13:45]
 
 Took all day.
 #+end_src
+
+The properties say where =org commit= was run, on which host and by whom.
 
 A line holding nothing but a timestamp — what the stock template's =%T=
 produces — is the entry's date rather than part of what was written, so it

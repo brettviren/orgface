@@ -19,7 +19,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from pathlib import Path
+from pathlib import Path, PurePath
 
 # Daily note file names, per the stock "%<%Y-%m-%d>.org" target.
 DAILY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.org$")
@@ -30,6 +30,7 @@ _PROPERTY_RE = re.compile(r"^\s*:([^:]+):\s*(.*?)\s*$")
 _KEYWORD_RE = re.compile(r"^\s*#\+(\w[\w-]*):\s*(.*?)\s*$")
 _HEADING_RE = re.compile(r"^(\*+)\s+(.*)$")
 _TAGS_RE = re.compile(r"\s+(:(?:[\w@#%]+:)+)\s*$")
+_PLANNING_RE = re.compile(r"^\s*(?:DEADLINE|SCHEDULED|CLOSED):")
 _TODO_RE = re.compile(r"^([A-Z][A-Z0-9_-]{1,})\s+(.*)$")
 
 # Active <...> and inactive [...] org timestamps.
@@ -63,6 +64,9 @@ class Entry:
     todo: str | None = None
     tags: tuple[str, ...] = ()
     level: int = 1
+    user: str | None = None
+    host: str | None = None
+    directory: str | None = None
 
     @property
     def when(self) -> datetime:
@@ -82,6 +86,40 @@ class Entry:
         if self.node_id:
             base = self.node_id.split("-")[0]
         return f"{base}#{self.index}"
+
+
+@dataclass(frozen=True)
+class Origin:
+    """By whom and where the entries wanted were written.
+
+    What is None, or empty, is not asked about; an entry that does not
+    record what is asked about is not wanted.  PATHS are different
+    spellings of one directory.  PARENTS also takes entries from any
+    directory above it, and CHILDREN from any below.
+    """
+
+    user: str | None = None
+    host: str | None = None
+    paths: tuple[Path, ...] = ()
+    parents: bool = False
+    children: bool = False
+
+    def matches(self, entry: Entry) -> bool:
+        if self.user is not None and entry.user != self.user:
+            return False
+        if self.host is not None and entry.host != self.host:
+            return False
+        if not self.paths:
+            return True
+        if not entry.directory:
+            return False
+        where = PurePath(entry.directory)
+        return any(
+            where == path
+            or (self.parents and path.is_relative_to(where))
+            or (self.children and where.is_relative_to(path))
+            for path in self.paths
+        )
 
 
 @dataclass
@@ -250,8 +288,12 @@ def _make_entry(
     note: DailyNote, index: int, heading: str, body_lines: list[str], level: int
 ) -> Entry:
     todo, title, tags = _split_heading(heading)
+    # A planning line comes ahead of the drawer, and stays in the body.
+    count = 1 if body_lines and _PLANNING_RE.match(body_lines[0]) else 0
+    planning, body_lines = body_lines[:count], body_lines[count:]
     drawer, remaining = _strip_drawer(body_lines)
     timestamp, remaining = _promote_timestamp_line(remaining)
+    remaining = planning + remaining
     body = "\n".join(remaining).strip("\n")
     if timestamp is None:
         timestamp = _parse_timestamp("\n".join(remaining), note.day)
@@ -266,6 +308,9 @@ def _make_entry(
         todo=todo,
         tags=tags,
         level=level,
+        user=drawer.get("USER"),
+        host=drawer.get("HOST"),
+        directory=drawer.get("DIRECTORY"),
     )
 
 
@@ -273,8 +318,9 @@ def iter_entries(
     directory: Path,
     since: datetime | None = None,
     until: datetime | None = None,
+    origin: Origin | None = None,
 ) -> Iterator[Entry]:
-    """Yield entries within the bounds, newest first."""
+    """Yield entries within the bounds and of ORIGIN, newest first."""
     files = daily_files(directory)
 
     # Filter whole files by day before reading them.
@@ -290,6 +336,8 @@ def iter_entries(
                 continue
             if until is not None and when > until:
                 continue
+            if origin is not None and not origin.matches(entry):
+                continue
             yield entry
 
 
@@ -299,10 +347,11 @@ def collect(
     until: datetime | None = None,
     limit: int | None = None,
     reverse: bool = False,
+    origin: Origin | None = None,
 ) -> list[Entry]:
-    """Gather entries newest first, honouring bounds and a count limit."""
+    """Gather entries newest first, honouring bounds, origin and a count limit."""
     entries: list[Entry] = []
-    for entry in iter_entries(directory, since=since, until=until):
+    for entry in iter_entries(directory, since=since, until=until, origin=origin):
         entries.append(entry)
         if limit is not None and not reverse and len(entries) >= limit:
             break

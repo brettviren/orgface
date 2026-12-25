@@ -27,7 +27,8 @@ def todo(ctx: Context, template_spec: str | None, **options: Any) -> None:
 
         org todo --date "next friday" --tag work,urgent -m "Ship it"
 
-    The options are those of `commit`. A -t given here replaces the implied
+    The options are those of `commit`, and the user, host and current
+    directory are recorded as it records them. A -t given here replaces the implied
     `-t todo`; the entry still goes to the todo file.
     """
     try:

@@ -165,3 +165,32 @@ class TestNoteTemplate:
         directory.mkdir()
         with pytest.raises(tmpl.TemplateError, match="directory"):
             context.note_template(make(directory))
+
+
+class TestClaimed:
+    @pytest.fixture
+    def link(self, tmp_path):
+        (tmp_path / "real").mkdir()
+        (tmp_path / "link").symlink_to(tmp_path / "real")
+        return tmp_path / "link"
+
+    def test_defaults_to_the_run(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        got = context.claimed()
+        assert (got.directory, got.host, got.user) == (
+            tmp_path.resolve(), context.hostname(), context.username(),
+        )  # fmt: skip
+
+    def test_a_path_here_is_resolved(self, link):
+        assert context.claimed(path=link).directory == link.resolve()
+
+    def test_a_path_that_may_not_be_looked_into(self, tmp_path):
+        closed = tmp_path / "closed"
+        closed.mkdir(mode=0)
+        try:
+            assert context.claimed(path=closed / "in").directory == closed / "in"
+        finally:
+            closed.chmod(0o700)
+
+    def test_a_path_on_another_host_is_not(self, link):
+        assert context.claimed(host="elsewhere", path=link).directory == link

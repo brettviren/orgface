@@ -166,6 +166,72 @@ class TestLog:
         assert "\x1b[" in result.output
 
 
+class TestLogOrigin:
+    """``log`` showing and selecting by user, host and path."""
+
+    @pytest.fixture
+    def places(self, workspace, tmp_path):
+        daily = tmp_path / "roam" / "daily" / "2026-07-31.org"
+        made = [
+            ("top", "/a", "h1", "u1"), ("mid", "/a/b", "h1", "u2"),
+            ("low", "/a/b/c", "h2", "u1"), ("odd", "/a/bc", "h2", "u2"),
+        ]  # fmt: skip
+        daily.write_text(
+            "#+title: 2026-07-31\n"
+            + "".join(f"* {t}\n{drawer_of(d, h, u)}text\n" for t, d, h, u in made),
+            encoding="utf-8",
+        )
+        return workspace
+
+    def titles(self, runner, config, *args):
+        result = run(runner, config, "log", "--oneline", "--reverse", *args)
+        return [line.split()[-1] for line in result.output.splitlines()]
+
+    def test_shown(self, runner, places):
+        output = run(runner, places, "log", "--user", "u2", "--path", "/a/b").output
+        assert "User:   u2\nHost:   h1\nPath:   /a/b\n" in output
+        assert ":PROPERTIES:" not in output
+
+    def test_absent_context_is_not_shown(self, runner, workspace):
+        output = run(runner, workspace, "log").output
+        assert "First thing" in output and "User:" not in output
+
+    @pytest.mark.parametrize(
+        "args,expected",
+        [
+            (["--user", "u1"], ["top", "low"]),
+            (["--host", "h2"], ["low", "odd"]),
+            (["--host", "h2", "--user", "u1"], ["low"]),
+            (["--path", "/a/b"], ["mid"]),
+            (["--path", "/a/b/"], ["mid"]),
+            (["--path", "/a/b", "--parents"], ["top", "mid"]),
+            (["--path", "/a/b", "--children"], ["mid", "low"]),
+            (["--path", "/a/b", "--parents", "--children"], ["top", "mid", "low"]),
+            (["--path", "/a", "--children", "-n", "1", "--user", "u1"], ["low"]),
+        ],
+    )
+    def test_selects(self, runner, places, args, expected):
+        assert self.titles(runner, places, *args) == expected
+
+    def test_a_symlink_finds_both_spellings(self, runner, workspace, tmp_path):
+        """The target as recorded here, the link as another host has it."""
+        (tmp_path / "real").mkdir()
+        link = tmp_path / "link"
+        link.symlink_to(tmp_path / "real")
+        (tmp_path / "roam" / "daily" / "2026-07-31.org").write_text(
+            f"* here\n{drawer_of(link.resolve(), 'h', 'u')}"
+            f"* there\n{drawer_of(link, 'h', 'u')}",
+            encoding="utf-8",
+        )
+        assert self.titles(runner, workspace, "--path", str(link)) == ["here", "there"]
+
+    @pytest.mark.parametrize("flag", ["--parents", "--children"])
+    def test_relatives_need_a_path(self, runner, places, flag):
+        result = run(runner, places, "log", flag)
+        assert result.exit_code == 2
+        assert "need --path" in result.output
+
+
 class TestCommitArguments:
     """Argument handling that stops before any daemon contact."""
 
@@ -181,11 +247,26 @@ class TestCommitArguments:
         assert "-m" in result.output
 
 
+def drawer_of(directory, host, user):
+    return (
+        f":PROPERTIES:\n:DIRECTORY: {directory}\n:HOST: {host}\n:USER: {user}\n:END:\n"
+    )
+
+
+@pytest.fixture
+def drawer(tmp_path, monkeypatch):
+    """What an entry made here records of where it was made."""
+    monkeypatch.setattr("orgface.context.hostname", lambda: "somehost")
+    monkeypatch.setattr("orgface.context.username", lambda: "someone")
+    monkeypatch.chdir(tmp_path)
+    return drawer_of(tmp_path.resolve(), "somehost", "someone")
+
+
 class TestCommitTodo:
     """``--date``, ``--tag`` and ``-t todo``, up to the hand-off to Emacs."""
 
     @pytest.fixture
-    def daemon(self, monkeypatch):
+    def daemon(self, monkeypatch, drawer):
         """Offer one dailies template and record the capture handed over."""
         calls = []
         daily = {
@@ -206,7 +287,7 @@ class TestCommitTodo:
         monkeypatch.setattr("orgface.emacs.Emacs.commit", commit)
         return calls
 
-    def test_todo_with_a_deadline_and_tags(self, runner, workspace, daemon):
+    def test_todo_with_a_deadline_and_tags(self, runner, workspace, daemon, drawer):
         result = run(
             runner, workspace, "commit", "-t", "todo", "--date", "2026-12-04",
             "--tag", "work,urgent", "--tag", "x:y", "-m", "Ship it", "-m", "Soon.",
@@ -216,23 +297,68 @@ class TestCommitTodo:
             (
                 "d",
                 "* TODO Ship it :work:urgent:x:y:\n"
-                "DEADLINE: <2026-12-04 Fri>\n%T\n%?Soon.",
+                f"DEADLINE: <2026-12-04 Fri>\n{drawer}%T\n%?Soon.",
             )
         ]
         assert ":work:urgent:x:y:" in result.output
 
-    def test_default_template_gets_a_reference_date(self, runner, workspace, daemon):
+    def test_default_template_gets_a_reference_date(
+        self, runner, workspace, daemon, drawer
+    ):
         result = run(
             runner, workspace, "commit", "--dry-run", "--date", "2026-12-04 3pm",
             "-m", "Met them",
         )  # fmt: skip
         assert result.exit_code == 0, result.output
-        assert result.output == "* Met them\n[2026-12-04 Fri 15:00]\n%T\n%?\n"
+        assert result.output == f"* Met them\n{drawer}[2026-12-04 Fri 15:00]\n%T\n%?\n"
         assert daemon == []
 
-    def test_tag_alone(self, runner, workspace, daemon):
+    def test_tag_alone(self, runner, workspace, daemon, drawer):
         result = run(runner, workspace, "commit", "--dry-run", "--tag", "a", "-m", "T")
-        assert result.output == "* T :a:\n%T\n%?\n"
+        assert result.output == f"* T :a:\n{drawer}%T\n%?\n"
+
+    def test_the_context_can_be_overridden(self, runner, workspace, daemon, tmp_path):
+        result = run(
+            runner, workspace, "commit", "--user", "them", "--host", "there",
+            "--path", "/some/../place", "-m", "T",
+        )  # fmt: skip
+        assert result.exit_code == 0, result.output
+        assert daemon == [("d", f"* T\n{drawer_of('/place', 'there', 'them')}%T\n%?")]
+
+    def test_a_relative_path_is_made_absolute(self, runner, workspace, daemon, tmp_path):
+        run(runner, workspace, "commit", "--path", "sub", "-m", "T")
+        assert f":DIRECTORY: {tmp_path.resolve()}/sub\n" in daemon[0][1]
+
+    def test_a_template_without_a_headline(self, runner, workspace, daemon, monkeypatch):
+        """It goes without the context, unless that was asked for."""
+        item = {"key": "i", "type": "item", "body": "- %?", "body_kind": "string"}
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.info", lambda self: {"templates": [item]}
+        )
+        result = run(runner, workspace, "commit", "-m", "T")
+        assert result.exit_code == 0, result.output
+        assert daemon == [("i", "- %?T")]
+        assert "warning: user, host and path not recorded" in result.output
+
+        result = run(runner, workspace, "commit", "--user", "them", "-m", "T")
+        assert result.exit_code != 0
+        assert "no headline" in result.output
+        assert len(daemon) == 1
+
+    def test_interactive_capture_is_given_the_context(
+        self, runner, workspace, daemon, tmp_path, monkeypatch
+    ):
+        calls = []
+        monkeypatch.setattr(
+            "orgface.emacs.Emacs.capture_interactive",
+            lambda self, keys, properties, gui: calls.append((keys, properties, gui)),
+        )
+        result = run(runner, workspace, "commit", "--host", "there")
+        assert result.exit_code == 0, result.output
+        expected = (
+            ("DIRECTORY", str(tmp_path.resolve())), ("HOST", "there"), ("USER", "someone"),
+        )  # fmt: skip
+        assert calls == [(None, expected, False)]
 
     def test_relative_date(self, runner, workspace, daemon):
         result = run(runner, workspace, "commit", "--dry-run", "--date", "tomorrow", "-m", "T")
@@ -267,7 +393,14 @@ class TestTodo:
     """``todo``: ``commit -t todo`` aimed at the todo file."""
 
     @pytest.fixture
-    def daemon(self, monkeypatch):
+    def here(self, tmp_path):
+        return (
+            ("DIRECTORY", str(tmp_path.resolve())), ("HOST", "somehost"),
+            ("USER", "someone"),
+        )  # fmt: skip
+
+    @pytest.fixture
+    def daemon(self, monkeypatch, drawer):
         """Offer two templates and record what is captured, and where."""
         calls = []
         templates = [
@@ -284,8 +417,8 @@ class TestTodo:
             calls.append((path, keys, body))
             return {"file": str(path)}
 
-        def interactive(self, path, keys, body="", gui=False):
-            calls.append((path, keys, body, gui))
+        def interactive(self, path, keys, body="", properties=(), gui=False):
+            calls.append((path, keys, body, properties, gui))
 
         monkeypatch.setattr("orgface.emacs.Emacs.capture_file", capture_file)
         monkeypatch.setattr(
@@ -300,38 +433,52 @@ class TestTodo:
             config.write(f'[todo]\nfile = "{path}"\n')
         return path
 
+    def test_the_context_can_be_overridden(self, runner, workspace, daemon, todo_file):
+        """A plain capture expands once and leaves ${...} alone."""
+        result = run(
+            runner, workspace, "todo", "--user", "them", "--host", "there",
+            "--path", "/${x}/100%t", "-m", "T",
+        )  # fmt: skip
+        assert result.exit_code == 0, result.output
+        drawer = drawer_of("/${x}/100\\%t", "there", "them")
+        assert daemon == [(todo_file, "d", f"* TODO T\n{drawer}%T\n%?")]
+
     def test_writes_a_todo_to_the_configured_file(
-        self, runner, workspace, daemon, todo_file
+        self, runner, workspace, daemon, todo_file, drawer
     ):
         result = run(
             runner, workspace, "todo", "--date", "2026-12-04", "--tag", "work",
             "-m", "Ship it", "-m", "Soon.",
         )  # fmt: skip
         assert result.exit_code == 0, result.output
-        text = "* TODO Ship it :work:\nDEADLINE: <2026-12-04 Fri>\n%T\n%?Soon."
+        text = (
+            "* TODO Ship it :work:\n"
+            f"DEADLINE: <2026-12-04 Fri>\n{drawer}%T\n%?Soon."
+        )
         assert daemon == [(todo_file, "d", text)]
         assert "[mine.org] Ship it" in result.output
 
     def test_template_option_overrides_todo(
-        self, runner, workspace, daemon, todo_file
+        self, runner, workspace, daemon, todo_file, drawer
     ):
         result = run(runner, workspace, "todo", "-t", "d", "-m", "T")
         assert result.exit_code == 0, result.output
-        assert daemon == [(todo_file, "d", "* T\n%T\n%?")]
+        assert daemon == [(todo_file, "d", f"* T\n{drawer}%T\n%?")]
 
     def test_interactive_capture_is_marked_too(
-        self, runner, workspace, daemon, todo_file
+        self, runner, workspace, daemon, todo_file, here
     ):
         result = run(runner, workspace, "todo", "--gui", "--tag", "a")
         assert result.exit_code == 0, result.output
-        assert daemon == [(todo_file, "d", "* TODO %^{Title} :a:\n%T\n%?", True)]
+        text = "* TODO %^{Title} :a:\n%T\n%?"
+        assert daemon == [(todo_file, "d", text, here, True)]
 
     def test_interactive_leaves_an_undecorated_template_alone(
-        self, runner, workspace, daemon, todo_file
+        self, runner, workspace, daemon, todo_file, here
     ):
         result = run(runner, workspace, "todo", "-t", "f")
         assert result.exit_code == 0, result.output
-        assert daemon == [(todo_file, "f", "", False)]
+        assert daemon == [(todo_file, "f", "", here, False)]
 
     def test_a_template_without_text_cannot_be_marked(
         self, runner, workspace, daemon, todo_file
@@ -341,9 +488,9 @@ class TestTodo:
         assert "builds its text from a file" in result.output
         assert daemon == []
 
-    def test_dry_run_writes_nothing(self, runner, workspace, daemon):
+    def test_dry_run_writes_nothing(self, runner, workspace, daemon, drawer):
         result = run(runner, workspace, "todo", "--dry-run", "-m", "T ${x}")
-        assert result.output == "* TODO T ${x}\n%T\n%?\n"
+        assert result.output == f"* TODO T ${{x}}\n{drawer}%T\n%?\n"
         assert daemon == []
 
     def test_an_empty_file_setting_is_reported(self, runner, workspace, daemon):
@@ -393,6 +540,18 @@ class TestNote:
         # An org timestamp, to the second, on its own line.
         assert re.search(r"^\[\d{4}-\d\d-\d\d \w{3} \d\d:\d\d:\d\d\]$",
                          result.output, re.MULTILINE)
+
+    def test_the_context_can_be_overridden(self, runner, workspace, tmp_path):
+        """The tags are those of the path given, too."""
+        repo = tmp_path / "some-repo"
+        (repo / ".git").mkdir(parents=True)
+        args = ("note", "--dry-run", "--user", "them", "--path", str(repo), "-m", "T")
+        output = run(runner, workspace, *args).output
+        assert "* T :some_repo:\n" in output and ":USER: them\n" in output
+        assert f":DIRECTORY: {repo.resolve()}\n" in output
+
+        output = run(runner, workspace, *args, "--host", "there").output
+        assert output.startswith(f"* T\n{drawer_of(repo, 'there', 'them')}")
 
     def test_empty_title_is_refused(self, runner, workspace):
         result = run(runner, workspace, "note", "-m", "   ")

@@ -3,8 +3,9 @@
 #+summary: Record an entry in today's daily note, in the style of git commit.
 #+audience: user
 #+status: current
-#+updated: 2026-11-09
+#+updated: 2026-12-25
 #+source: src/orgface/commands/commit.py
+#+source: src/orgface/context.py
 #+source: src/orgface/templates.py
 #+source: src/orgface/dates.py
 
@@ -46,8 +47,8 @@ own keyed =todo= takes precedence.
 
 =--date WHEN= takes a free-form absolute or relative date. With =todo= it
 becomes the =DEADLINE:= line org expects right under the headline; with any
-other template it is added as a reference date, an inactive timestamp, in
-the same place. A time of day is kept if you give one. See
+other template it is added as a reference date, an inactive timestamp, under
+the properties.A time of day is kept if you give one. See
 [[file:date-spellings.org][Date spellings]] for the forms.
 
 =--tag TAG= ends the headline with the tag, whatever the template. =TAG= may
@@ -63,6 +64,11 @@ org commit --date "dec 25 3pm" --tag family -m "Called them"
 $ org commit --dry-run -t todo --date 2026-12-04 --tag work,urgent -m "Ship it"
 ,* TODO Ship it :work:urgent:
 DEADLINE: <2026-12-04 Fri>
+:PROPERTIES:
+:DIRECTORY: /home/you/dev/orgface
+:HOST: yourhost
+:USER: you
+:END:
 %T
 %?
 #+end_example
@@ -70,11 +76,38 @@ DEADLINE: <2026-12-04 Fri>
 These need =-m=: an interactive capture cannot be given them. Org allows only
 letters, digits, =_=, =@= and =#= in a tag, so anything else is refused.
 
+* Who and where
+
+The user, the host and the current directory are recorded as =USER=, =HOST=
+and =DIRECTORY= properties of the entry, the same ones [[file:command-note.org][org note]] writes, in
+an interactive capture too. =--user=, =--host= and =--path= override them,
+and [[file:command-log.org][org log]] shows them and selects by them.
+
+#+begin_src sh
+org commit --host lab --path /data/run7 -m "Started the run"
+#+end_src
+
+A path is recorded absolute and with symlinks resolved. If =--host= names
+another host it is just made absolute, as the symlinks here say nothing
+about it.
+
+A template without a headline has nowhere to keep properties. The entry is
+then made without them and with a warning, or refused if one of the three
+options was given. [[file:command-todo.org][org todo]] does all the same.
+
+The store [[file:derived-index.org][indexes]] them, as it does any property, when it is next refreshed,
+so =org search -p HOST=lab run= finds such entries by content.
+
 * Seeing what would be written
 
 #+begin_example
 $ org commit --dry-run -m "Fixed the thing" -m "Took all day."
 ,* Fixed the thing
+:PROPERTIES:
+:DIRECTORY: /home/you/dev/orgface
+:HOST: yourhost
+:USER: you
+:END:
 %T
 %?Took all day.
 #+end_example

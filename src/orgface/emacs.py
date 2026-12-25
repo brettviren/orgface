@@ -38,7 +38,7 @@ def _brief(argv: Sequence[str]) -> str:
 
 BOOTSTRAP = Path(__file__).with_name("bootstrap.el")
 #: The `orgface-version' of bootstrap.el, so a daemon with another is reloaded.
-BOOTSTRAP_VERSION = "4"
+BOOTSTRAP_VERSION = "6"
 #: Elisp for `orgface convert`, loaded when it is first needed.
 CONVERT = Path(__file__).with_name("convert.el")
 #: The `orgface-convert-version' of convert.el, so a daemon with another is reloaded.
@@ -323,23 +323,40 @@ class Emacs:
             "lifetime": self.config.lifetime,
         }
 
-    def capture_interactive(self, keys: str | None, gui: bool = False) -> None:
-        """Hand the terminal (or a new frame) to an interactive dailies capture."""
+    def capture_interactive(
+        self,
+        keys: str | None,
+        properties: Sequence[tuple[str, str]] = (),
+        gui: bool = False,
+    ) -> None:
+        """Hand the terminal (or a new frame) to an interactive dailies capture.
+
+        PROPERTIES are set on the entry, whichever template is chosen.
+        """
+        flat = [text for pair in properties for text in pair]
         self._interactive(
-            elisp.call("orgface-capture-interactive", keys or ""), gui=gui
+            elisp.call("orgface-capture-interactive", keys or "", *flat), gui=gui
         )
 
     def capture_file_interactive(
-        self, path: Path, keys: str, body: str = "", gui: bool = False
+        self,
+        path: Path,
+        keys: str,
+        body: str = "",
+        properties: Sequence[tuple[str, str]] = (),
+        gui: bool = False,
     ) -> None:
         """Hand the terminal (or a new frame) to a capture into the file PATH.
 
-        An empty BODY leaves the template's own text.
+        An empty BODY leaves the template's own text.  PROPERTIES are set on
+        the entry.
         """
+        flat = [text for pair in properties for text in pair]
         self._interactive(
             elisp.call(
-                "orgface-capture-file-interactive", str(path.absolute()), keys, body
-            ),
+                "orgface-capture-file-interactive",
+                str(path.absolute()), keys, body, *flat,
+            ),  # fmt: skip
             gui=gui,
         )
 

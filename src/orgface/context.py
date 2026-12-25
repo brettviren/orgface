@@ -18,9 +18,10 @@ result reproducible in a test.
 from __future__ import annotations
 
 import getpass
+import os
 import re
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -61,7 +62,8 @@ def git_root(start: Path) -> Path | None:
     working tree, so both count.
     """
     for candidate in (start, *start.parents):
-        if (candidate / GIT_MARKER).exists():
+        # Unlike Path.exists, this is not an error where we may not look.
+        if os.path.exists(candidate / GIT_MARKER):
             return candidate
     return None
 
@@ -153,6 +155,38 @@ def gather(
     )
 
 
+def absolute(path: Path) -> Path:
+    """PATH made absolute as it is spelled, following no symlink."""
+    return Path(os.path.abspath(path.expanduser()))
+
+
+def spellings(path: Path) -> tuple[Path, ...]:
+    """The absolute paths by which PATH may have been recorded.
+
+    An entry made here has the path with symlinks resolved.  One made on
+    another host has whatever is real there, which here may be a symlink.
+    """
+    plain = absolute(path)
+    return tuple(dict.fromkeys((plain, plain.resolve())))
+
+
+def claimed(
+    user: str | None = None, host: str | None = None, path: Path | None = None
+) -> RunContext:
+    """The context of this run, except for what is given.
+
+    A path said to be on another host is not resolved, nor described by
+    tags, as the files of this one say nothing about it.
+    """
+    given = path.expanduser() if path is not None else None
+    context = gather(directory=given, host=host, user=user)
+    if given is not None and context.host != hostname():
+        context = replace(
+            context, directory=absolute(given), git_root=None, home=None
+        )
+    return context
+
+
 def note_template(
     context: RunContext, key: str = "n", description: str = "context note"
 ) -> tmpl.Template:
@@ -170,9 +204,7 @@ def note_template(
     suffix = " :" + ":".join(tags) + ":" if tags else ""
 
     lines = [f"* {TITLE_PROMPT}{suffix}", ":PROPERTIES:"]
-    for name, value in context.properties():
-        tmpl.check_expandable(value, f"{name.lower()} of the note")
-        lines.append(f":{name}: {tmpl.escape(value)}")
+    lines += [tmpl.property_line(name, value) for name, value in context.properties()]
     lines += [":END:", context.timestamp, "", BODY_MARKER]
 
     return tmpl.Template(

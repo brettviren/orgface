@@ -3,7 +3,7 @@
 #+summary: The where and when that org note records alongside what you wrote.
 #+audience: both
 #+status: current
-#+updated: 2026-08-23
+#+updated: 2026-12-25
 #+source: src/orgface/context.py
 #+source: tests/test_context.py
 
@@ -14,6 +14,10 @@ is selected, filled and escaped by the same route as a commit.
 - An *inactive* org timestamp, to the second.
 - =DIRECTORY=, =HOST= and =USER= as properties on the headline.
 - Headline tags saying where that was.
+
+[[file:command-commit.org][org commit]] and [[file:command-todo.org][org todo]] record the same three properties, but in your own
+template and without the tags. All three commands take =--user=, =--host= and
+=--path= to override them.
 
 The timestamp is inactive on purpose: a record of when something was
 written is not something to be done, and has no business in your agenda.

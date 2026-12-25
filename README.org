@@ -126,6 +126,25 @@ separated by commas or colons, and repeat the option as you like.
 org commit -t todo --date "next friday" --tag work,urgent -m "Ship it"
 #+end_src
 
+*** Who and where
+
+The user, the host and the current directory are recorded as =USER=, =HOST=
+and =DIRECTORY= properties of the entry, the same ones =org note= writes, in
+an interactive capture too. =--user=, =--host= and =--path= override them:
+
+#+begin_src sh
+org commit --host lab --path /data/run7 -m "Started the run"
+#+end_src
+
+A path is recorded absolute and with symlinks resolved, or just absolute if
+=--host= names another host. A template without a headline has nowhere to
+keep properties: the entry is made without them and with a warning, or
+refused if one of the three options was given. =org todo= does all the same,
+and =org note= takes the same options.
+
+The store indexes them, as it does any property, when it is next refreshed,
+so =org search -p HOST=lab run= finds such entries by content.
+
 *** Seeing what would be written
 
 =--dry-run= prints the capture text that would be handed to Emacs and
@@ -134,6 +153,11 @@ writes nothing:
 #+begin_src sh
 $ org commit --dry-run -m "Fixed the thing" -m "Took all day."
 * Fixed the thing
+:PROPERTIES:
+:DIRECTORY: /home/you/dev/orgface
+:HOST: yourhost
+:USER: you
+:END:
 %T
 %?Took all day.
 #+end_src
@@ -238,11 +262,19 @@ Emacs is running.
 | =--since=, =--after=  | At or after a date                             |
 | =--until=, =--before= | At or before a date                            |
 | =-n=, =--max-count=   | Limit to the N most recent entries             |
+| =--user=, =--host=    | Only entries by that user, on that host        |
+| =--path=            | Only entries written in that directory         |
+| =--parents=         | With =--path=, also directories above it         |
+| =--children=        | With =--path=, also directories below it         |
 | =--oneline=         | One compact line per entry                     |
 | =--reverse=         | Oldest first                                   |
 | =--color=           | =auto= (default), =always=, =never=                |
 | =--no-pager=        | Write straight to stdout                       |
 | =--refresh=         | Re-read org-roam locations from Emacs          |
+
+Entries made by =org commit= are shown with their user, host and path, and
+=org log --path . --children= is what was recorded in this directory and
+below. Entries that do not record what is asked for do not match.
 
 Dates accept =YYYY-MM-DD= (also =YYYY/MM/DD=, =YYYYMMDD=, and with a time),
 =today=, =yesterday=, =now=, and the =N units ago= family including git's

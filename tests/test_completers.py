@@ -145,6 +145,18 @@ def test_search_filters(root, stored):
     assert values("search", "-i") == ["one", "large"]
 
 
+def test_who_and_where_entries_were_written(root):
+    pytest.importorskip("org_parser")
+    from org_store.adapters.orgparser import parse
+
+    with SqliteStore(root / "xdg" / "state" / "orgface" / "store.sqlite") as backend:
+        text = "* A\n:PROPERTIES:\n:HOST: somehost\n:USER: someone\n:END:\n"
+        OrgStore(backend).create(parse(text), path_hint="a.org")
+    for command in ("commit", "log"):
+        assert values(command, "--user") == ["someone"]
+        assert values(command, "--host", prefix="some") == ["somehost"]
+
+
 def test_the_last_of_several_tags(root, stored):
     assert values("commit", "--tag", prefix="new,u") == ["new,urgent"]
     assert values("todo", "--tag", prefix="urgent,") == ["urgent,work"]
@@ -243,7 +255,7 @@ def test_templates_without_a_daemon_that_can_say(root, monkeypatch, body):
 COMPLETED = [
     ("store", "show"), ("store", "rm"), ("store", "node", "x"), ("render",), ("search", "-t"),
     ("search", "-T"), ("search", "-p"), ("search", "-i"), ("commit", "--tag"), ("note", "-T"),
-    ("visit", "-T"), ("log", "--since"), ("run",), ("slurp", "indico"), ("slurp", "indico", "-i"),
+    ("visit", "-T"), ("log", "--since"), ("log", "--user"), ("commit", "--host"), ("run",), ("slurp", "indico"), ("slurp", "indico", "-i"),
     ("-s",),
 ]
 

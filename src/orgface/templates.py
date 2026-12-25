@@ -93,6 +93,12 @@ _TAG_RE = re.compile(rf"^[{TAG_CHARS}]+$")
 _HEADLINE_RE = re.compile(r"^(\*+)([ \t]+)(.*)$")
 _TAGS_RE = re.compile(r"[ \t]+:((?:[^\s:]+:)+)[ \t]*$")
 
+# What org wants straight after a headline, in this order.
+_PLANNING_RE = re.compile(r"^\s*(?:DEADLINE|SCHEDULED|CLOSED):")
+_DRAWER_RE = re.compile(r"^\s*:PROPERTIES:\s*$", re.IGNORECASE)
+_DRAWER_END_RE = re.compile(r"^\s*:END:\s*$", re.IGNORECASE)
+_PROPERTY_RE = re.compile(r"^\s*:([^:\s]+):")
+
 #: Where a title lands when the template has no prompt for one.
 TITLE_PROMPT = "%^{Title}"
 
@@ -257,20 +263,25 @@ def decorate(
     todo: bool = False,
     when: dates.Moment | None = None,
     tags: Sequence[str] = (),
+    properties: Sequence[tuple[str, str]] = (),
+    roam: bool = True,
 ) -> Template:
-    """A copy of TEMPLATE with a TODO keyword, a date and tags on its entry.
+    """A copy of TEMPLATE with a TODO keyword, a date, tags and properties.
 
     ``when`` is a due date on a TODO, as the ``DEADLINE:`` line org wants
     straight after the headline; on anything else it is a reference date,
-    an inactive timestamp on a line of its own in the same place.  TAGS end
-    the headline, joining any the template already has.
+    an inactive timestamp on a line of its own under any property drawer.
+    TAGS end the headline, joining any the template already has.  PROPERTIES
+    go in the headline's drawer, replacing any the template has by the same
+    names; their values are literal text and are escaped here, for ROAM as in
+    :func:`fill`.
 
     A template whose headline holds the capture point and no title prompt
     (org's own ``* %?``) gets a title prompt there and the capture point on
     the line below, since the body cannot stay on a line that tags and the
     TODO keyword also have to share.
     """
-    if not (todo or when or tags):
+    if not (todo or when or tags or properties):
         return template
 
     lines = template.effective_body().split("\n")
@@ -279,7 +290,7 @@ def decorate(
     if not found:
         raise TemplateError(
             f"template {template.key!r} has no headline, so it cannot take "
-            f"a TODO keyword, a date or a tag"
+            f"a TODO keyword, a date, a tag or properties"
         )
     at, match = found[0]
     stars, gap, text = match.groups()
@@ -290,7 +301,7 @@ def decorate(
             raise TemplateError(
                 f"template {template.key!r} puts the capture point on its "
                 f"headline and a prompt elsewhere, so it cannot take a TODO "
-                f"keyword, a date or a tag"
+                f"keyword, a date, a tag or properties"
             )
         text = text.replace("%?", TITLE_PROMPT, 1)
         below.append("%?")
@@ -306,14 +317,56 @@ def decorate(
         merged = have + [t for t in tags if t not in have]
         text = f"{text} :{':'.join(merged)}:"
 
+    planning, drawer, rest = _split_entry(lines[at + 1 :])
     dated: list[str] = []
     if when and todo:
-        dated.append(f"DEADLINE: {dates.format_org(when)}")
+        # Org reads one planning line only, so join what is there.
+        deadline = f"DEADLINE: {dates.format_org(when)}"
+        planning = [" ".join([deadline, *(line.strip() for line in planning)])]
     elif when:
         dated.append(dates.format_org(when, active=False))
 
-    lines[at : at + 1] = [f"{stars}{gap}{text}", *dated, *below]
+    lines[at:] = [
+        f"{stars}{gap}{text}",
+        *planning, *_with_properties(drawer, properties, roam), *dated, *below, *rest,
+    ]  # fmt: skip
     return replace(template, body="\n".join(lines), body_kind="string")
+
+
+def _split_entry(lines: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """The planning line, property drawer and rest of what is under a headline."""
+    count = 1 if lines and _PLANNING_RE.match(lines[0]) else 0
+    planning, rest = lines[:count], lines[count:]
+    if rest and _DRAWER_RE.match(rest[0]):
+        for end, line in enumerate(rest):
+            if _DRAWER_END_RE.match(line):
+                return planning, rest[: end + 1], rest[end + 1 :]
+    return planning, [], rest
+
+
+def property_line(name: str, value: str, *, roam: bool = True) -> str:
+    """A line of a property drawer that sets NAME to the literal text VALUE."""
+    if "\n" in value or "\r" in value:
+        raise TemplateError(f"{name.lower()} {value!r} is not a single line")
+    if roam:
+        check_expandable(value, name.lower())
+    return f":{name}: {escape(value, ROUNDS if roam else 1)}"
+
+
+def _with_properties(
+    drawer: list[str], properties: Sequence[tuple[str, str]], roam: bool
+) -> list[str]:
+    """DRAWER, which may be empty, with PROPERTIES set in it."""
+    if not properties:
+        return drawer
+    added = [property_line(name, value, roam=roam) for name, value in properties]
+    names = {name.upper() for name, _ in properties}
+    kept = [
+        line
+        for line in drawer[1:-1]
+        if not ((m := _PROPERTY_RE.match(line)) and m.group(1).upper() in names)
+    ]
+    return [":PROPERTIES:", *kept, *added, ":END:"]
 
 
 def backslashes(literal: int, rounds: int = ROUNDS) -> int:
